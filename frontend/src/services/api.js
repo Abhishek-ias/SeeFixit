@@ -290,6 +290,40 @@ export const adminApi = {
 
   getWorkOrderData: (id, token) =>
     apiRequest(`/issues/${id}/work-order?format=json`, { token }),
+
+  getAdvisories: ({ limit = 50, offset = 0 } = {}, token) => {
+    const params = new URLSearchParams()
+    if (limit) params.set('limit', limit)
+    if (offset) params.set('offset', offset)
+    const qs = params.toString() ? `?${params.toString()}` : ''
+    return apiRequest(`/admin/advisories${qs}`, { token })
+  },
+
+  createAdvisory: (data, token) =>
+    apiRequest('/admin/advisories', {
+      method: 'POST',
+      body: data,
+      token,
+    }),
+
+  deactivateAdvisory: (id, token) =>
+    apiRequest(`/admin/advisories/${id}/deactivate`, {
+      method: 'PATCH',
+      token,
+    }),
+};
+
+/**
+ * Public Municipal Advisories API.
+ */
+export const advisoryApi = {
+  getActive: ({ wardId, category } = {}) => {
+    const params = new URLSearchParams()
+    if (wardId) params.set('wardId', wardId)
+    if (category) params.set('category', category)
+    const qs = params.toString() ? `?${params.toString()}` : ''
+    return apiRequest(`/advisories/active${qs}`)
+  },
 };
 
 /**

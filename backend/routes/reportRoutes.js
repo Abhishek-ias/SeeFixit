@@ -70,6 +70,13 @@ const {
 } = require("../services/workOrderService");
 
 const {
+    createAdvisory,
+    getActiveAdvisories,
+    deactivateAdvisory,
+    getAllAdvisories
+} = require("../services/advisoryService");
+
+const {
     getWardIssues
 } = require("../services/wardService");
 
@@ -1810,6 +1817,79 @@ router.get(
             const html = renderWorkOrderHtml(workOrder);
             res.setHeader("Content-Type", "text/html; charset=utf-8");
             return res.status(200).send(html);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// MUNICIPAL PUBLIC ADVISORIES & EMERGENCY BROADCASTS
+// ======================================================
+
+router.get(
+    "/advisories/active",
+    async (req, res, next) => {
+        try {
+            const { wardId, category } = req.query;
+            const advisories = await getActiveAdvisories({ wardId, category });
+            return sendSuccess(res, 200, "Active municipal advisories retrieved", advisories);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.get(
+    "/admin/advisories",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const { limit, offset } = req.query;
+            const advisories = await getAllAdvisories({ limit, offset });
+            return sendSuccess(res, 200, "Municipal advisories retrieved", advisories);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/advisories",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const { title, message, severity, wardId, category, expiresAt } = req.body;
+            const advisory = await createAdvisory({
+                title,
+                message,
+                severity,
+                wardId,
+                category,
+                expiresAt,
+                createdBy: req.user.userId
+            });
+            return sendSuccess(res, 201, "Municipal advisory published", advisory);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.patch(
+    "/admin/advisories/:id/deactivate",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const advisoryId = Number(req.params.id);
+            if (!advisoryId || Number.isNaN(advisoryId)) {
+                return sendError(res, 400, "Invalid advisory ID");
+            }
+            const result = await deactivateAdvisory(advisoryId, req.user.userId);
+            return sendSuccess(res, 200, "Municipal advisory deactivated", result);
         } catch (err) {
             next(err);
         }

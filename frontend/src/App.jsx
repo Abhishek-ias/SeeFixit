@@ -16,6 +16,7 @@ import AdminDashboard from './pages/AdminDashboard'
 import MapView from './pages/MapView'
 import PublicTracker from './pages/PublicTracker'
 import NotificationBell from './components/NotificationBell'
+import AdvisoryBanner from './components/AdvisoryBanner'
 
 import { authApi } from './services/api'
 import { LOCALES } from './i18n/locales'
@@ -181,6 +182,9 @@ function AppInner() {
           <button className="nav-login" onClick={openAuth}>{t.nav.signIn}</button>
         )}
       </header>
+
+      {/* ── Municipal Public Advisories & Emergency Broadcasts ── */}
+      <AdvisoryBanner />
 
       {/* ── Routes ── */}
       <main>

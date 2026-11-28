@@ -95,6 +95,17 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [newWebhookUrl, setNewWebhookUrl] = useState('')
   const [webhookSubmitting, setWebhookSubmitting] = useState(false)
 
+  // Advisories management state
+  const [advisories, setAdvisories] = useState([])
+  const [advisoriesLoading, setAdvisoriesLoading] = useState(false)
+  const [newAdvTitle, setNewAdvTitle] = useState('')
+  const [newAdvMessage, setNewAdvMessage] = useState('')
+  const [newAdvSeverity, setNewAdvSeverity] = useState('INFO')
+  const [newAdvWardId, setNewAdvWardId] = useState('')
+  const [newAdvCategory, setNewAdvCategory] = useState('GENERAL')
+  const [newAdvExpiresHours, setNewAdvExpiresHours] = useState('48')
+  const [advSubmitting, setAdvSubmitting] = useState(false)
+
   // Selected issue for triage / detail modal
   const [selectedIssueId, setSelectedIssueId] = useState(null)
   const [issueDetails, setIssueDetails] = useState(null)
@@ -372,6 +383,60 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       await loadWebhooks()
     } catch (err) {
       alert(err.message || 'Failed to dispatch test ping.')
+    }
+  }
+
+  // Load municipal advisories
+  const loadAdvisories = useCallback(async () => {
+    if (!token) return
+    setAdvisoriesLoading(true)
+    try {
+      const res = await adminApi.getAdvisories({ limit: 50 }, token)
+      if (res?.data) setAdvisories(res.data)
+    } catch (err) {
+      setError(err.message || 'Failed to load advisories.')
+    } finally {
+      setAdvisoriesLoading(false)
+    }
+  }, [token])
+
+  async function handleCreateAdvisory(e) {
+    e.preventDefault()
+    if (!newAdvTitle.trim() || !newAdvMessage.trim()) return
+    setAdvSubmitting(true)
+    try {
+      const expiresAt = newAdvExpiresHours
+        ? new Date(Date.now() + Number(newAdvExpiresHours) * 3600 * 1000).toISOString()
+        : null
+
+      await adminApi.createAdvisory({
+        title: newAdvTitle.trim(),
+        message: newAdvMessage.trim(),
+        severity: newAdvSeverity,
+        wardId: newAdvWardId ? Number(newAdvWardId) : null,
+        category: newAdvCategory,
+        expiresAt
+      }, token)
+
+      setNewAdvTitle('')
+      setNewAdvMessage('')
+      setNotice('Municipal advisory broadcasted successfully.')
+      await loadAdvisories()
+    } catch (err) {
+      alert(err.message || 'Failed to publish advisory.')
+    } finally {
+      setAdvSubmitting(false)
+    }
+  }
+
+  async function handleDeactivateAdvisory(id) {
+    if (!window.confirm('Are you sure you want to deactivate and revoke this public advisory?')) return
+    try {
+      await adminApi.deactivateAdvisory(id, token)
+      setNotice('Advisory revoked.')
+      await loadAdvisories()
+    } catch (err) {
+      alert(err.message || 'Failed to deactivate advisory.')
     }
   }
 
@@ -754,6 +819,16 @@ function AdminDashboard({ token, user, onAuthRequired }) {
           }}
         >
           🔌 Outbound Webhooks
+        </button>
+        <button
+          type="button"
+          className={`scope-tab scope-tab-advisories ${activeView === 'advisories' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveView('advisories')
+            loadAdvisories()
+          }}
+        >
+          📢 City Advisories
         </button>
       </div>
 
@@ -1195,6 +1270,179 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                             🗑️ Delete
                           </button>
                         </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      ) : activeView === 'advisories' ? (
+        <div className="advisories-view-container">
+          <div className="analytics-header-actions">
+            <div>
+              <h3>📢 Municipal Public Advisory & Emergency Broadcast Center</h3>
+              <p>Issue live citizen advisories, severe weather warnings, water supply shutdowns, and road diversion bulletins.</p>
+            </div>
+            <button
+              type="button"
+              className="refresh-analytics-btn"
+              onClick={loadAdvisories}
+              disabled={advisoriesLoading}
+            >
+              {advisoriesLoading ? 'Refreshing…' : '🔄 Refresh Advisories'}
+            </button>
+          </div>
+
+          {/* Broadcast Form */}
+          <div className="advisory-publish-card">
+            <h4>➕ Broadcast New Public Civic Advisory</h4>
+            <form onSubmit={handleCreateAdvisory} className="advisory-form-grid">
+              <div className="advisory-form-field">
+                <label htmlFor="adv-title">Advisory Headline / Title</label>
+                <input
+                  id="adv-title"
+                  type="text"
+                  placeholder="e.g. Major Water Pipeline Maintenance in Koramangala"
+                  value={newAdvTitle}
+                  onChange={(e) => setNewAdvTitle(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="advisory-form-row-3">
+                <div className="advisory-form-field">
+                  <label htmlFor="adv-severity">Urgency Severity</label>
+                  <select
+                    id="adv-severity"
+                    value={newAdvSeverity}
+                    onChange={(e) => setNewAdvSeverity(e.target.value)}
+                  >
+                    <option value="INFO">ℹ️ General Municipal Notice</option>
+                    <option value="WARNING">⚠️ Warning / Disruption Alert</option>
+                    <option value="EMERGENCY">🚨 Critical Emergency Advisory</option>
+                  </select>
+                </div>
+
+                <div className="advisory-form-field">
+                  <label htmlFor="adv-ward">Target Jurisdiction</label>
+                  <select
+                    id="adv-ward"
+                    value={newAdvWardId}
+                    onChange={(e) => setNewAdvWardId(e.target.value)}
+                  >
+                    <option value="">🌐 City-Wide (All Citizens)</option>
+                    {wards.map((w) => (
+                      <option key={w.id} value={w.id}>{w.ward_number}: {w.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="advisory-form-field">
+                  <label htmlFor="adv-expires">Broadcast Validity</label>
+                  <select
+                    id="adv-expires"
+                    value={newAdvExpiresHours}
+                    onChange={(e) => setNewAdvExpiresHours(e.target.value)}
+                  >
+                    <option value="12">12 Hours</option>
+                    <option value="24">24 Hours (1 Day)</option>
+                    <option value="48">48 Hours (2 Days)</option>
+                    <option value="72">72 Hours (3 Days)</option>
+                    <option value="168">7 Days</option>
+                    <option value="">Permanent / Until Revoked</option>
+                  </select>
+                </div>
+
+                <div className="advisory-form-field">
+                  <label htmlFor="adv-category">Advisory Category</label>
+                  <select
+                    id="adv-category"
+                    value={newAdvCategory}
+                    onChange={(e) => setNewAdvCategory(e.target.value)}
+                  >
+                    <option value="GENERAL">General Notice</option>
+                    <option value="WEATHER">Monsoon / Severe Weather</option>
+                    <option value="WATER">Water Supply &amp; Leakage</option>
+                    <option value="ROAD">Roadways &amp; Closures</option>
+                    <option value="LIGHTING">Power &amp; Street Lighting</option>
+                    <option value="SANITATION">Public Sanitation</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="advisory-form-field">
+                <label htmlFor="adv-message">Detailed Citizen Bulletin</label>
+                <textarea
+                  id="adv-message"
+                  rows={3}
+                  placeholder="Provide precise details, affected streets, emergency hotlines, and expected restoration timeline."
+                  value={newAdvMessage}
+                  onChange={(e) => setNewAdvMessage(e.target.value)}
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="advisory-publish-btn"
+                disabled={advSubmitting}
+              >
+                {advSubmitting ? 'Broadcasting…' : '📢 Broadcast Public Advisory'}
+              </button>
+            </form>
+          </div>
+
+          {/* Advisories Table */}
+          <div className="advisories-table-container">
+            <h4>📡 Active & Archived Bulletins ({advisories.length})</h4>
+            {advisories.length === 0 ? (
+              <p className="admin-empty">No municipal advisories published yet.</p>
+            ) : (
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Headline</th>
+                    <th>Jurisdiction</th>
+                    <th>Expires</th>
+                    <th>Status</th>
+                    <th>Published By</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {advisories.map((adv) => (
+                    <tr key={adv.id}>
+                      <td>
+                        <span className={`advisory-tag severity-${adv.severity.toLowerCase()}`}>
+                          {adv.severity === 'EMERGENCY' ? '🚨 Emergency' : adv.severity === 'WARNING' ? '⚠️ Warning' : 'ℹ️ Info'}
+                        </span>
+                      </td>
+                      <td>
+                        <strong>{adv.title}</strong>
+                        <div className="advisory-msg-preview">{adv.message.slice(0, 100)}{adv.message.length > 100 ? '…' : ''}</div>
+                      </td>
+                      <td>{adv.ward_name ? `${adv.ward_number} - ${adv.ward_name}` : '🌐 City-Wide'}</td>
+                      <td>{adv.expires_at ? new Date(adv.expires_at).toLocaleDateString() : 'Permanent'}</td>
+                      <td>
+                        <span className={`badge ${adv.is_active ? 'badge-success' : 'badge-secondary'}`}>
+                          {adv.is_active ? 'Active Broadcast' : 'Revoked / Expired'}
+                        </span>
+                      </td>
+                      <td>{adv.created_by_name || 'Admin'}</td>
+                      <td>
+                        {adv.is_active && (
+                          <button
+                            type="button"
+                            className="btn-revoke-advisory"
+                            onClick={() => handleDeactivateAdvisory(adv.id)}
+                            title="Deactivate and revoke broadcast"
+                          >
+                            Revoke
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

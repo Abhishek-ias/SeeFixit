@@ -1,0 +1,93 @@
+.advisory-banner-bar {
+  width: 100%;
+  padding: 0.65rem 1.25rem;
+  font-size: 0.84rem;
+  border-bottom: 1px solid transparent;
+  transition: all 0.2s ease;
+  z-index: 90;
+}
+
+.advisory-banner-bar.emergency {
+  background: linear-gradient(90deg, #991b1b 0%, #7f1d1d 100%);
+  color: #ffffff;
+  border-bottom-color: #f87171;
+}
+
+.advisory-banner-bar.warning {
+  background: linear-gradient(90deg, #b45309 0%, #92400e 100%);
+  color: #ffffff;
+  border-bottom-color: #fbbf24;
+}
+
+.advisory-banner-bar.info {
+  background: linear-gradient(90deg, #0369a1 0%, #075985 100%);
+  color: #ffffff;
+  border-bottom-color: #38bdf8;
+}
+
+.advisory-banner-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.advisory-badge-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.advisory-pulse-icon {
+  font-size: 1.1rem;
+  animation: pulse-icon 1.5s infinite;
+}
+
+@keyframes pulse-icon {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+
+.advisory-severity-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+}
+
+.advisory-ward-tag, .advisory-cat-tag {
+  font-size: 0.72rem;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 0.12rem 0.4rem;
+  border-radius: 4px;
+}
+
+.advisory-content {
+  flex: 1;
+  min-width: 250px;
+  line-height: 1.4;
+}
+
+.advisory-dismiss-btn {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.4rem;
+  opacity: 0.8;
+  transition: opacity 0.15s;
+}
+
+.advisory-dismiss-btn:hover {
+  opacity: 1;
+}

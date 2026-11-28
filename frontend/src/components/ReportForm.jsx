@@ -108,6 +108,60 @@ function ReportForm({ token, onClose, onReportCreated }) {
     return () => { active = false }
   }, [])
 
+  // ── Voice Grievance Speech Recognition ───────────────────
+  const [isListening, setIsListening] = useState(false)
+  const recognitionRef = useRef(null)
+  const hasSpeech = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)
+
+  function toggleSpeechRecognition() {
+    if (!hasSpeech) return
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop()
+      setIsListening(false)
+      return
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    const recognition = new SpeechRecognition()
+    recognitionRef.current = recognition
+    recognition.continuous = false
+    recognition.interimResults = false
+
+    const currentLang = localStorage.getItem('seefixit_lang') || 'en'
+    const langMap = { en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN' }
+    recognition.lang = langMap[currentLang] || 'en-IN'
+
+    recognition.onstart = () => setIsListening(true)
+    recognition.onerror = () => setIsListening(false)
+    recognition.onend = () => setIsListening(false)
+
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript || ''
+      if (transcript) {
+        setFormData((cur) => {
+          const newDesc = cur.description ? `${cur.description} ${transcript}` : transcript
+          if (cur.title.trim().length >= 4) {
+            aiApi.precheck({
+              title: cur.title,
+              description: newDesc,
+              latitude: location.latitude,
+              longitude: location.longitude,
+            }).then((res) => {
+              if (res?.data) setAiSuggestion(res.data)
+            }).catch(() => {})
+          }
+          return { ...cur, description: newDesc }
+        })
+      }
+    }
+
+    try {
+      recognition.start()
+    } catch {
+      setIsListening(false)
+    }
+  }
+
   // Derive detected ward during render
   const detectedWard = (() => {
     if (!location.latitude || !location.longitude || !wards.length) return null
@@ -425,7 +479,19 @@ function ReportForm({ token, onClose, onReportCreated }) {
 
           {/* Description */}
           <div className="report-field">
-            <label htmlFor="report-description">Description</label>
+            <div className="report-field-label-row">
+              <label htmlFor="report-description">Description</label>
+              {hasSpeech && (
+                <button
+                  type="button"
+                  className={`btn-speech-toggle ${isListening ? 'listening' : ''}`}
+                  onClick={toggleSpeechRecognition}
+                  title="Speak your complaint in your preferred language"
+                >
+                  {isListening ? '🔴 Stop Listening' : '🎤 Speak Grievance'}
+                </button>
+              )}
+            </div>
             <textarea
               id="report-description"
               rows={5}
