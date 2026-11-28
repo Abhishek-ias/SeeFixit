@@ -437,6 +437,12 @@ export const adminApi = {
       body: data,
       token,
     }),
+
+  runDiagnosticsDrill: (token) =>
+    apiRequest('/admin/diagnostics/drill', { token }),
+
+  getExecutiveDossierData: (token) =>
+    apiRequest('/admin/export/executive-dossier/data', { token }),
 };
 
 /**

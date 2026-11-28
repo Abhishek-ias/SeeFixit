@@ -92,6 +92,10 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   // Pilot launchpad state
   const [pilotSummary, setPilotSummary] = useState(null)
   const [pilotLoading, setPilotLoading] = useState(false)
+
+  // Diagnostic Drill State (Day 109)
+  const [diagnosticReport, setDiagnosticReport] = useState(null)
+  const [diagnosticLoading, setDiagnosticLoading] = useState(false)
   const [pilotSeeding, setPilotSeeding] = useState(false)
 
   // Workload saturation and cross-agency state
@@ -527,6 +531,47 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       setNotice('Municipal Ward Boundary GeoJSON exported successfully.')
     } catch (err) {
       setError(err.message || 'Failed to export Ward GeoJSON.')
+    }
+  }
+
+  // Handle Executive Dossier Launch & Print (Day 109)
+  async function handleOpenExecutiveDossier() {
+    try {
+      const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || '/api'
+      const res = await fetch(`${baseUrl}/admin/export/executive-dossier`, {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      if (!res.ok) throw new Error('Failed to generate Executive Dossier.')
+      const htmlText = await res.text()
+      const printWindow = window.open('', '_blank')
+      if (printWindow) {
+        printWindow.document.write(htmlText)
+        printWindow.document.close()
+      } else {
+        const blob = new Blob([htmlText], { type: 'text/html' })
+        const url = URL.createObjectURL(blob)
+        window.open(url, '_blank')
+      }
+      setNotice('Municipal Executive Audit Dossier generated successfully.')
+    } catch (err) {
+      setError(err.message || 'Failed to open Executive Dossier.')
+    }
+  }
+
+  // Handle System Diagnostic Drill (Day 109)
+  async function handleRunDiagnosticDrill() {
+    if (!token) return
+    setDiagnosticLoading(true)
+    try {
+      const res = await adminApi.runDiagnosticsDrill(token)
+      if (res?.data) {
+        setDiagnosticReport(res.data)
+        setNotice(`🩺 System diagnostic drill completed: ${res.data.overallStatus}`)
+      }
+    } catch (err) {
+      setError(err.message || 'Diagnostic drill failed.')
+    } finally {
+      setDiagnosticLoading(false)
     }
   }
 
@@ -1581,6 +1626,53 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                         💾 Trigger Database Snapshot
                       </button>
                     </div>
+
+                    {/* Day 109: System Diagnostic Drill Bar */}
+                    <div className="diagnostic-drill-bar">
+                      <div className="dr-info">
+                        <strong>Subsystem Diagnostic Status:</strong>{' '}
+                        {diagnosticReport ? (
+                          <span className={`badge ${diagnosticReport.overallStatus === 'OPERATIONAL_GRADE_A' ? 'badge-success' : 'badge-warning'}`}>
+                            {diagnosticReport.overallStatus} ({diagnosticReport.totalDurationMs}ms)
+                          </span>
+                        ) : (
+                          <span className="badge badge-secondary">Ready to evaluate</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-run-diagnostics"
+                        onClick={handleRunDiagnosticDrill}
+                        disabled={diagnosticLoading}
+                      >
+                        {diagnosticLoading ? '🩺 Probing Subsystems…' : '🩺 Run System Diagnostic Drill'}
+                      </button>
+                    </div>
+
+                    {diagnosticReport && diagnosticReport.checks && (
+                      <div className="diagnostic-checks-grid">
+                        {Object.entries(diagnosticReport.checks).map(([key, check]) => (
+                          <div key={key} className={`diagnostic-check-card status-${(check.status || 'healthy').toLowerCase()}`}>
+                            <div className="diagnostic-check-header">
+                              <span className="diagnostic-check-name">{check.name}</span>
+                              <span className={`diagnostic-pill pill-${(check.status || 'healthy').toLowerCase()}`}>
+                                {check.status} {check.latencyMs !== undefined ? `(${check.latencyMs}ms)` : ''}
+                              </span>
+                            </div>
+                            {check.details && (
+                              <div className="diagnostic-check-details">
+                                {Object.entries(check.details).map(([dKey, dVal]) => (
+                                  <span key={dKey}><strong>{dKey}:</strong> {String(dVal)} </span>
+                                ))}
+                              </div>
+                            )}
+                            {check.error && (
+                              <div className="diagnostic-check-error">⚠️ {check.error}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <p className="admin-empty">Telemetry metrics loading or unavailable.</p>
@@ -2249,6 +2341,14 @@ function AdminDashboard({ token, user, onAuthRequired }) {
               title="Export municipal ward boundary GeoJSON"
             >
               Wards 🌐
+            </button>
+            <button
+              type="button"
+              className="export-action-btn export-dossier-btn"
+              onClick={handleOpenExecutiveDossier}
+              title="Generate printable official Executive Municipal Audit Dossier"
+            >
+              Dossier 📜
             </button>
           </div>
         </div>

@@ -167,6 +167,9 @@ const {
     notifyIssueStatusChange,
 } = require("../services/pushService");
 
+const { runSystemDiagnosticDrill } = require("../services/diagnosticService");
+const { generateExecutiveDossierData, renderExecutiveDossierHtml } = require("../services/dossierService");
+
 
 // ======================================================
 // REPORTS
@@ -2496,6 +2499,57 @@ router.get("/push/vapid-public-key", (req, res) => {
     const key = process.env.VAPID_PUBLIC_KEY || "";
     return sendSuccess(res, 200, "VAPID public key", { vapidPublicKey: key });
 });
+
+// ======================================================
+// EXECUTIVE DOSSIER & SYSTEM DIAGNOSTIC DRILL (DAY 109)
+// ======================================================
+
+// GET /api/admin/diagnostics/drill – Run end-to-end platform diagnostic drill
+router.get(
+    "/admin/diagnostics/drill",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const result = await runSystemDiagnosticDrill();
+            return sendSuccess(res, 200, "Municipal system diagnostic drill completed", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// GET /api/admin/export/executive-dossier – Printable official Municipal Audit Dossier (HTML/PDF)
+router.get(
+    "/admin/export/executive-dossier",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const data = await generateExecutiveDossierData();
+            const html = renderExecutiveDossierHtml(data);
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            return res.status(200).send(html);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// GET /api/admin/export/executive-dossier/data – Raw JSON audit dataset for executive dashboard
+router.get(
+    "/admin/export/executive-dossier/data",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const data = await generateExecutiveDossierData();
+            return sendSuccess(res, 200, "Executive audit dossier dataset retrieved", data);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
 
 // ======================================================
 // EXPORT
