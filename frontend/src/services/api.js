@@ -343,6 +343,25 @@ export const adminApi = {
       body: data,
       token,
     }),
+
+  getCrossAgencyClusters: (params = {}, token) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+      )
+    ).toString();
+    return apiRequest(`/admin/gis/cross-agency-clusters${query ? `?${query}` : ''}`, { token });
+  },
+
+  getDepartmentWorkload: (token) =>
+    apiRequest('/admin/departments/workload', { token }),
+
+  flagJointAction: (issueId, data, token) =>
+    apiRequest(`/admin/issues/${issueId}/joint-action`, {
+      method: 'POST',
+      body: data,
+      token,
+    }),
 };
 
 /**

@@ -94,6 +94,10 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [pilotLoading, setPilotLoading] = useState(false)
   const [pilotSeeding, setPilotSeeding] = useState(false)
 
+  // Workload saturation and cross-agency state
+  const [workloadData, setWorkloadData] = useState(null)
+  const [crossAgencyData, setCrossAgencyData] = useState(null)
+
   // Predictive SLA breach forecast state
   const [slaForecast, setSlaForecast] = useState(null)
 
@@ -391,6 +395,21 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       alert(err.message || 'Error generating pilot certificate')
     }
   }
+
+  // Load department workload saturation and cross-agency conflict clusters
+  const loadWorkloadAndCrossAgency = useCallback(async () => {
+    if (!token) return
+    try {
+      const [wlRes, caRes] = await Promise.all([
+        adminApi.getDepartmentWorkload(token),
+        adminApi.getCrossAgencyClusters({}, token)
+      ])
+      if (wlRes?.data) setWorkloadData(wlRes.data)
+      if (caRes?.data) setCrossAgencyData(caRes.data)
+    } catch (err) {
+      console.error('Failed to load workload or cross-agency telemetry:', err)
+    }
+  }, [token])
 
   // Print official field dispatch work order
   async function handlePrintWorkOrder(issueId) {
@@ -899,6 +918,7 @@ function AdminDashboard({ token, user, onAuthRequired }) {
             loadAnalytics()
             loadSystemMetrics()
             loadDrOverview()
+            loadWorkloadAndCrossAgency()
           }}
         >
           📊 Ward & Dept Scoreboard
@@ -969,6 +989,7 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                   loadAnalytics()
                   loadSystemMetrics()
                   loadDrOverview()
+                  loadWorkloadAndCrossAgency()
                 }}
                 disabled={analyticsLoading || metricsLoading}
               >
@@ -1215,6 +1236,120 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                   </div>
                 )}
               </div>
+
+              {/* 3b. Department Capacity & Workload Saturation Engine */}
+              {workloadData && (
+                <div className="analytics-section-card workload-saturation-card">
+                  <div className="section-card-header">
+                    <h4>🏗️ Municipal Workload Saturation & Capacity Telemetry</h4>
+                    <span>Real-time queue depth, resolution velocity, and contractor team allocation</span>
+                  </div>
+
+                  <div className="workload-summary-grid">
+                    <div className="workload-summary-tile">
+                      <span className="workload-tile-val">{workloadData.summary?.totalActiveBacklog || 0}</span>
+                      <span className="workload-tile-lbl">Active System Backlog</span>
+                    </div>
+                    <div className="workload-summary-tile">
+                      <span className="workload-tile-val">{workloadData.summary?.systemThroughputPerDay || 0} / day</span>
+                      <span className="workload-tile-lbl">System Resolution Velocity</span>
+                    </div>
+                    <div className="workload-summary-tile">
+                      <span className="workload-tile-val">{workloadData.summary?.averageCapacitySaturation || 0}%</span>
+                      <span className="workload-tile-lbl">Average Team Saturation</span>
+                    </div>
+                    <div className="workload-summary-tile highlight">
+                      <span className="workload-tile-val">{workloadData.summary?.mostPressuredDepartment || 'Optimal'}</span>
+                      <span className="workload-tile-lbl">Most Pressured Division</span>
+                    </div>
+                  </div>
+
+                  <div className="admin-table-container">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Department</th>
+                          <th>Active Backlog</th>
+                          <th>Escalated</th>
+                          <th>Capacity Saturation</th>
+                          <th>Velocity</th>
+                          <th>Est. Clear Time</th>
+                          <th>Operational Directive</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {workloadData.departments?.map((dept) => (
+                          <tr key={dept.departmentId}>
+                            <td><strong>{dept.departmentName}</strong></td>
+                            <td><span className="badge badge-info">{dept.activeBacklog} active</span></td>
+                            <td>
+                              {dept.escalatedCount > 0 ? (
+                                <span className="escalated-pill">🚨 {dept.escalatedCount}</span>
+                              ) : (
+                                <span className="clean-pill">0</span>
+                              )}
+                            </td>
+                            <td style={{ minWidth: '150px' }}>
+                              <div className="saturation-bar-track">
+                                <div
+                                  className={`saturation-bar-fill fill-${dept.riskTier.toLowerCase()}`}
+                                  style={{ width: `${dept.saturationPercentage}%` }}
+                                />
+                              </div>
+                              <span className={`saturation-pct-label text-${dept.riskTier.toLowerCase()}`}>
+                                {dept.saturationPercentage}% ({dept.riskTier})
+                              </span>
+                            </td>
+                            <td>{dept.velocityPerDay} / day</td>
+                            <td><strong>{dept.estDaysToClear} days</strong></td>
+                            <td>
+                              <span className="directive-note">{dept.recommendation}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* 3c. Multi-Agency Infrastructure Conflict Clusters */}
+              {crossAgencyData && crossAgencyData.clusters?.length > 0 && (
+                <div className="analytics-section-card cross-agency-card">
+                  <div className="section-card-header">
+                    <h4>🌐 Multi-Agency Chronic Infrastructure Conflicts ({crossAgencyData.totalClusters} Detected)</h4>
+                    <span>Spatial intersection of co-located defect clusters across distinct departments requiring joint remediation</span>
+                  </div>
+
+                  <div className="cross-agency-clusters-grid">
+                    {crossAgencyData.clusters.map((cluster) => (
+                      <div key={cluster.id} className="cross-agency-cluster-tile">
+                        <div className="cluster-header">
+                          <span className="badge badge-danger">⚡ Joint Priority: {cluster.jointPriorityScore}/100</span>
+                          <span className="cluster-radius">Within {cluster.radiusMeters}m radius</span>
+                        </div>
+                        <div className="cluster-depts-involved">
+                          <strong>Agencies Involved:</strong>{' '}
+                          {cluster.departments.map((d) => (
+                            <span key={d.id} className="cluster-dept-tag">{d.name}</span>
+                          ))}
+                        </div>
+                        <div className="cluster-directive">
+                          <strong>Coordinated Directive:</strong> {cluster.directive}
+                        </div>
+                        <div className="cluster-issues-preview">
+                          {cluster.issues.map((iss) => (
+                            <div key={iss.id} className="cluster-issue-row">
+                              <span>#{iss.id} {iss.categoryIcon} {iss.title.slice(0, 50)}…</span>
+                              <span className={`status-badge status-${iss.status.toLowerCase()}`}>{iss.status}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* 4. Municipal System Health & Resource Monitor */}
               <div className="system-monitor-card">
@@ -1711,6 +1846,7 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                     loadSystemMetrics()
                     loadSlaForecast()
                     loadDrOverview()
+                    loadWorkloadAndCrossAgency()
                   }}
                 >
                   📊 View SLA Forecast

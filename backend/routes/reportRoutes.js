@@ -99,6 +99,15 @@ const {
 } = require("../scripts/seed_pilot_ward");
 
 const {
+    detectCrossAgencyClusters,
+    flagJointIntervention
+} = require("../services/crossAgencyService");
+
+const {
+    getDepartmentWorkloadMetrics
+} = require("../services/workloadService");
+
+const {
     getWardIssues
 } = require("../services/wardService");
 
@@ -2060,6 +2069,66 @@ router.post(
                 force: req.body?.force === true
             });
             return sendSuccess(res, 200, result.message, result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// CROSS-AGENCY GIS CLUSTERS & WORKLOAD SATURATION
+// ======================================================
+
+router.get(
+    "/admin/gis/cross-agency-clusters",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const radiusMeters = req.query.radius ? Number(req.query.radius) : 180;
+            const days = req.query.days ? Number(req.query.days) : 90;
+            const clusters = await detectCrossAgencyClusters({ radiusMeters, days });
+            return sendSuccess(res, 200, "Cross-agency chronic clusters retrieved", {
+                totalClusters: clusters.length,
+                clusters
+            });
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.get(
+    "/admin/departments/workload",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const telemetry = await getDepartmentWorkloadMetrics();
+            return sendSuccess(res, 200, "Department workload telemetry retrieved", telemetry);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/issues/:id/joint-action",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const issueId = Number(req.params.id);
+            const { partnerDepartmentId, notes } = req.body;
+            if (!partnerDepartmentId) {
+                return next(new AppError("Partner department ID is required", 400));
+            }
+            const record = await flagJointIntervention(issueId, {
+                partnerDepartmentId: Number(partnerDepartmentId),
+                notes,
+                flaggedByUserId: req.user.userId
+            });
+            return sendSuccess(res, 200, "Joint inter-agency action flagged successfully", record);
         } catch (err) {
             next(err);
         }
