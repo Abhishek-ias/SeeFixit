@@ -395,6 +395,38 @@ export const adminApi = {
       body: data,
       token,
     }),
+
+  getContractors: (params = {}, token) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+      )
+    ).toString();
+    return apiRequest(`/admin/contractors${query ? `?${query}` : ''}`, { token });
+  },
+
+  getContractorScorecard: (params = {}, token) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+      )
+    ).toString();
+    return apiRequest(`/admin/contractors/scorecard${query ? `?${query}` : ''}`, { token });
+  },
+
+  createContractor: (data, token) =>
+    apiRequest('/admin/contractors', {
+      method: 'POST',
+      body: data,
+      token,
+    }),
+
+  assignCrew: (issueId, data, token) =>
+    apiRequest(`/admin/issues/${issueId}/assign-crew`, {
+      method: 'POST',
+      body: data,
+      token,
+    }),
 };
 
 /**

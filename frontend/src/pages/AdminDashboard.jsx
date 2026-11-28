@@ -102,6 +102,16 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   // Predictive SLA breach forecast state
   const [slaForecast, setSlaForecast] = useState(null)
 
+  // Contractor quality index & fleet performance state
+  const [contractorScorecard, setContractorScorecard] = useState(null)
+  const [contractorLoading, setContractorLoading] = useState(false)
+  const [contractorsList, setContractorsList] = useState([])
+  const [crewContractorId, setCrewContractorId] = useState('')
+  const [crewNameInput, setCrewNameInput] = useState('')
+  const [crewNotesInput, setCrewNotesInput] = useState('')
+  const [crewCostInput, setCrewCostInput] = useState('')
+  const [crewSubmitting, setCrewSubmitting] = useState(false)
+
   // Webhooks management state
   const [webhooks, setWebhooks] = useState([])
   const [webhooksLoading, setWebhooksLoading] = useState(false)
@@ -174,6 +184,10 @@ function AdminDashboard({ token, user, onAuthRequired }) {
     issueApi.getHotspots({ days: 60, minIssues: 2 })
       .then((res) => setHotspots(res?.data?.hotspots ?? []))
       .catch((err) => console.error('Failed to load hotspots:', err))
+
+    adminApi.getContractors({}, token)
+      .then((res) => setContractorsList(res?.data?.contractors ?? []))
+      .catch((err) => console.error('Failed to load contractors:', err))
   }, [token, user])
 
   // Helper to re-fetch issues (e.g. for pagination or after status change)
@@ -413,6 +427,50 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       console.error('Failed to load workload or cross-agency telemetry:', err)
     }
   }, [token])
+
+  // Load contractor quality scorecard and contractor directory
+  const loadContractorData = useCallback(async () => {
+    if (!token) return
+    setContractorLoading(true)
+    try {
+      const [scRes, cListRes] = await Promise.all([
+        adminApi.getContractorScorecard({}, token),
+        adminApi.getContractors({}, token)
+      ])
+      if (scRes?.data) setContractorScorecard(scRes.data)
+      if (cListRes?.data?.contractors) setContractorsList(cListRes.data.contractors)
+    } catch (err) {
+      console.error('Failed to load contractor scorecard:', err)
+    } finally {
+      setContractorLoading(false)
+    }
+  }, [token])
+
+  // Dispatch field crew or contractor to an issue
+  async function handleAssignCrewSubmit(e) {
+    e.preventDefault()
+    if (!selectedIssueId) return
+    setCrewSubmitting(true)
+    try {
+      const res = await adminApi.assignCrew(selectedIssueId, {
+        contractorId: crewContractorId ? Number(crewContractorId) : null,
+        crewName: crewNameInput.trim() || undefined,
+        remediationNotes: crewNotesInput.trim() || undefined,
+        estimatedCost: crewCostInput ? Number(crewCostInput) : undefined
+      }, token)
+      setNotice(`👷 Field crew dispatched to Issue #${selectedIssueId}: ${res?.data?.assignedCrewName || 'Assigned'}`)
+      setCrewContractorId('')
+      setCrewNameInput('')
+      setCrewNotesInput('')
+      setCrewCostInput('')
+      await loadIssueDetails(selectedIssueId)
+      fetchIssues(pagination.page)
+    } catch (err) {
+      alert(err.message || 'Failed to dispatch field crew.')
+    } finally {
+      setCrewSubmitting(false)
+    }
+  }
 
   // Reassign grievance to department supervisor
   async function handleReassignSupervisor(issueId) {
@@ -1011,6 +1069,16 @@ function AdminDashboard({ token, user, onAuthRequired }) {
           }}
         >
           🚀 Pilot Launchpad
+        </button>
+        <button
+          type="button"
+          className={`scope-tab scope-tab-contractors ${activeView === 'contractors' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveView('contractors')
+            loadContractorData()
+          }}
+        >
+          🏗️ Contractor Scorecard
         </button>
       </div>
 
@@ -1880,6 +1948,136 @@ function AdminDashboard({ token, user, onAuthRequired }) {
             </table>
           </div>
         </div>
+      ) : activeView === 'contractors' ? (
+        <div className="contractors-view-container">
+          <div className="analytics-header-actions">
+            <div>
+              <h3>🏗️ Municipal Contractor & Field Crew Performance Scorecard</h3>
+              <p>Fleet quality index, First-Time-Fix Rate (FTFR), citizen dispute rework rates, and automated statutory audit holds.</p>
+            </div>
+            <div className="scoreboard-export-group">
+              <button
+                type="button"
+                className="export-btn refresh-btn"
+                onClick={loadContractorData}
+                disabled={contractorLoading}
+              >
+                {contractorLoading ? 'Refreshing…' : '🔄 Refresh Scorecard'}
+              </button>
+            </div>
+          </div>
+
+          {/* Fleet Overview KPI Tiles */}
+          <div className="metrics-tiles-grid" style={{ marginBottom: '1.5rem' }}>
+            <div className="metric-tile">
+              <div className="metric-tile-label">Registered Contractors</div>
+              <div className="metric-tile-value">{contractorScorecard?.fleetOverview?.totalContractors || 0}</div>
+              <div className="metric-tile-sub">Active fleet providers</div>
+            </div>
+            <div className="metric-tile">
+              <div className="metric-tile-label">Active Field Jobs</div>
+              <div className="metric-tile-value">{contractorScorecard?.fleetOverview?.totalActiveWorkOrders || 0}</div>
+              <div className="metric-tile-sub">Work orders in progress</div>
+            </div>
+            <div className="metric-tile">
+              <div className="metric-tile-label">Fleet First-Time-Fix Rate</div>
+              <div className="metric-tile-value" style={{ color: (contractorScorecard?.fleetOverview?.fleetFirstTimeFixRate || 100) >= 80 ? '#059669' : '#dc2626' }}>
+                {contractorScorecard?.fleetOverview?.fleetFirstTimeFixRate ?? 100}%
+              </div>
+              <div className="metric-tile-sub">Work orders resolved without dispute</div>
+            </div>
+            <div className="metric-tile">
+              <div className="metric-tile-label">Invoice Audit Holds</div>
+              <div className="metric-tile-value" style={{ color: (contractorScorecard?.fleetOverview?.contractorsOnAuditHold || 0) > 0 ? '#dc2626' : '#059669' }}>
+                {contractorScorecard?.fleetOverview?.contractorsOnAuditHold || 0}
+              </div>
+              <div className="metric-tile-sub">Flagged for excessive rework</div>
+            </div>
+          </div>
+
+          {/* Contractors Ranking Table */}
+          <div className="analytics-table-card">
+            <h4>🏢 Registered Agency Performance Directory</h4>
+            {(!contractorScorecard?.contractors || contractorScorecard.contractors.length === 0) ? (
+              <p className="admin-empty">No contractor data registered yet.</p>
+            ) : (
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Agency & Code</th>
+                    <th>Department</th>
+                    <th>Tier</th>
+                    <th>Active / Capacity</th>
+                    <th>Completed</th>
+                    <th>Dispute / Rework Rate</th>
+                    <th>First-Time-Fix</th>
+                    <th>CSAT Rating</th>
+                    <th>Quality Grade</th>
+                    <th>Invoice Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {contractorScorecard.contractors.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        <strong>{c.name}</strong>
+                        <div style={{ fontSize: '0.78rem', color: '#6b7280' }}>
+                          Code: <code>{c.agencyCode}</code> {c.contact?.person && `· Contact: ${c.contact.person} (${c.contact.phone || 'N/A'})`}
+                        </div>
+                      </td>
+                      <td>{c.department?.name || 'Multi-Agency'}</td>
+                      <td>
+                        <span className={`tier-badge tier-${c.tier?.toLowerCase()}`}>
+                          {c.tier?.replace(/_/g, ' ')}
+                        </span>
+                      </td>
+                      <td>
+                        <strong>{c.metrics?.activeWorkOrders}</strong> / {c.metrics?.maxCapacity}
+                        <div style={{ fontSize: '0.72rem', color: '#6b7280' }}>
+                          {c.metrics?.capacityUtilization}% capacity
+                        </div>
+                      </td>
+                      <td>{c.metrics?.completedWorkOrders}</td>
+                      <td>
+                        <span style={{ color: c.metrics?.reworkRate > 15 ? '#dc2626' : '#059669', fontWeight: 600 }}>
+                          {c.metrics?.reworkRate}% ({c.metrics?.disputedCount} disputes)
+                        </span>
+                      </td>
+                      <td>
+                        <strong style={{ color: c.metrics?.firstTimeFixRate >= 80 ? '#059669' : '#d97706' }}>
+                          {c.metrics?.firstTimeFixRate}%
+                        </strong>
+                      </td>
+                      <td>
+                        {c.metrics?.avgCitizenRating ? (
+                          <span>⭐ {c.metrics.avgCitizenRating} / 5</span>
+                        ) : (
+                          <span style={{ color: '#9ca3af' }}>No ratings</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`grade-pill grade-${c.performanceGrade?.slice(0, 1).toLowerCase()}`}>
+                          {c.performanceGrade}
+                        </span>
+                      </td>
+                      <td>
+                        {c.auditStatus === 'AUDIT_HOLD_EXCESSIVE_REWORK' ? (
+                          <span className="audit-hold-badge" title="Citizen dispute rate exceeds 15%. Invoice clearance suspended.">
+                            🚨 AUDIT HOLD
+                          </span>
+                        ) : (
+                          <span className="audit-cleared-badge">
+                            ✅ Cleared
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
       ) : (
         <>
           {/* Proactive SLA Breach Forecast Banner */}
@@ -2233,6 +2431,14 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                         {STATUS_CONFIG[issueDetails.issue.status]?.icon} {STATUS_CONFIG[issueDetails.issue.status]?.label}
                       </span>
                     </div>
+                    {issueDetails.issue.assigned_crew_name && (
+                      <div style={{ gridColumn: '1 / -1', background: '#f8fafc', padding: '0.4rem 0.6rem', borderRadius: '4px', border: '1px solid #e2e8f0', fontSize: '0.82rem' }}>
+                        <strong>👷 Assigned Field Crew:</strong> {issueDetails.issue.assigned_crew_name}
+                        {issueDetails.issue.contractor_name && ` · Agency: ${issueDetails.issue.contractor_name} (${issueDetails.issue.contractor_agency_code})`}
+                        {issueDetails.issue.remediation_notes && ` — "${issueDetails.issue.remediation_notes}"`}
+                        {issueDetails.issue.remediation_cost && ` · Est. Cost: ₹${Number(issueDetails.issue.remediation_cost).toLocaleString()}`}
+                      </div>
+                    )}
                     <div>
                       <strong>Coordinates:</strong>{' '}
                       <a
@@ -2454,6 +2660,77 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                         disabled={assignmentSubmitting}
                       >
                         {assignmentSubmitting ? 'Assigning…' : 'Assign Issue'}
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Field Crew & Contractor Dispatch Panel */}
+                  <div className="workflow-panel">
+                    <h4>🏗️ Dispatch Field Crew / Contractor</h4>
+                    {issueDetails.issue.assigned_crew_name ? (
+                      <div className="current-crew-badge">
+                        <span>Current Assigned Crew: <strong>{issueDetails.issue.assigned_crew_name}</strong></span>
+                        {issueDetails.issue.contractor_name && (
+                          <div>Agency: <em>{issueDetails.issue.contractor_name} ({issueDetails.issue.contractor_agency_code})</em></div>
+                        )}
+                        {issueDetails.issue.remediation_notes && (
+                          <p>Directive: "{issueDetails.issue.remediation_notes}"</p>
+                        )}
+                      </div>
+                    ) : null}
+
+                    <form onSubmit={handleAssignCrewSubmit}>
+                      <div className="form-group">
+                        <label>Contractor / Agency</label>
+                        <select
+                          value={crewContractorId}
+                          onChange={(e) => setCrewContractorId(e.target.value)}
+                        >
+                          <option value="">-- Internal Municipal Crew / Direct Squad --</option>
+                          {contractorsList.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.agency_code}) — {c.tier?.replace(/_/g, ' ')} {c.active_work_orders > 0 ? `[Active: ${c.active_work_orders}]` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="form-group">
+                        <label>Squad / Crew Identifier</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Quick Paving Squad #2 / Jetting Machine #4"
+                          value={crewNameInput}
+                          onChange={(e) => setCrewNameInput(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label>Remediation Directive</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Hot-mix asphalt compaction, water line clamp replacement"
+                          value={crewNotesInput}
+                          onChange={(e) => setCrewNotesInput(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label>Estimated Cost (₹)</label>
+                        <input
+                          type="number"
+                          placeholder="e.g. 15000"
+                          value={crewCostInput}
+                          onChange={(e) => setCrewCostInput(e.target.value)}
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="button-secondary workflow-btn"
+                        disabled={crewSubmitting}
+                      >
+                        {crewSubmitting ? 'Dispatching…' : '🚀 Dispatch Field Crew'}
                       </button>
                     </form>
                   </div>

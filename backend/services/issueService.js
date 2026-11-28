@@ -930,15 +930,26 @@ async function getIssueDetails(issueId) {
             civic_issues.is_escalated,
             civic_issues.escalation_level,
             civic_issues.escalated_at,
+            civic_issues.is_disputed,
+            civic_issues.disputed_at,
+            civic_issues.dispute_reason,
+            civic_issues.contractor_id,
+            civic_issues.assigned_crew_name,
+            civic_issues.remediation_notes,
+            civic_issues.remediation_cost,
             mw.ward_number,
             mw.name AS ward_name,
             mw.zone_name,
-            departments.name AS department_name
+            departments.name AS department_name,
+            cont.name AS contractor_name,
+            cont.agency_code AS contractor_agency_code
         FROM civic_issues
         JOIN departments
             ON civic_issues.department_id = departments.id
         LEFT JOIN municipal_wards mw
             ON civic_issues.ward_id = mw.id
+        LEFT JOIN contractors cont
+            ON civic_issues.contractor_id = cont.id
         WHERE civic_issues.id = $1;
     `;
 

@@ -132,6 +132,12 @@ const {
     reassignToSupervisor
 } = require("../services/escalationService");
 const { analyzeText, recordAiFeedback } = require("../services/aiService");
+const {
+    getAllContractors,
+    createContractor,
+    assignCrewToIssue,
+    getContractorScorecard
+} = require("../services/contractorService");
 
 const {
     sendSuccess,
@@ -2238,6 +2244,81 @@ router.post(
                 performedByUserId: req.user.userId
             });
             return sendSuccess(res, 200, "Dispute adjudication completed successfully", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// CONTRACTOR & FIELD CREW PERFORMANCE MANAGEMENT
+// ======================================================
+
+router.get(
+    "/admin/contractors/scorecard",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+            const scorecard = await getContractorScorecard({ departmentId });
+            return sendSuccess(res, 200, "Contractor scorecard retrieved successfully", scorecard);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.get(
+    "/admin/contractors",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+            const tier = req.query.tier || null;
+            const isActive = req.query.isActive !== undefined ? req.query.isActive === "true" : true;
+            const contractors = await getAllContractors({ departmentId, tier, isActive });
+            return sendSuccess(res, 200, "Contractors retrieved successfully", {
+                totalContractors: contractors.length,
+                contractors
+            });
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/contractors",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const contractor = await createContractor(req.body);
+            return sendSuccess(res, 201, "Contractor registered successfully", contractor);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/issues/:id/assign-crew",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const issueId = Number(req.params.id);
+            const { contractorId, crewName, remediationNotes, estimatedCost } = req.body;
+            const result = await assignCrewToIssue(issueId, {
+                contractorId: contractorId ? Number(contractorId) : null,
+                crewName,
+                remediationNotes,
+                estimatedCost,
+                performedByUserId: req.user.userId
+            });
+            return sendSuccess(res, 200, "Field crew assigned successfully", result);
         } catch (err) {
             next(err);
         }
