@@ -429,6 +429,47 @@ function AdminDashboard({ token, user, onAuthRequired }) {
     }
   }
 
+  // Adjudicate Citizen Resolution Dispute
+  async function handleAdjudicateDispute(issueId, decision) {
+    const promptText = decision === 'REOPEN'
+      ? 'Enter directive / instructions for second-pass remediation crew:'
+      : 'Enter official municipal justification for upholding resolution:'
+    const defaultText = decision === 'REOPEN'
+      ? 'Reopened for secondary field verification and remediation.'
+      : 'Inspected and confirmed resolved according to municipal engineering standards.'
+    const justification = window.prompt(promptText, defaultText)
+    if (justification === null) return
+
+    try {
+      await adminApi.adjudicateDispute(issueId, { decision, justification }, token)
+      setNotice(`⚖️ Grievance #${issueId} dispute adjudicated: ${decision === 'REOPEN' ? 'Reopened for secondary crew' : 'Resolution upheld'}`)
+      await loadIssueDetails(issueId)
+      fetchIssues(pagination.page)
+    } catch (err) {
+      alert(err.message || 'Failed to adjudicate dispute.')
+    }
+  }
+
+  // Handle Ward GeoJSON GIS Export
+  async function handleExportWardsGeoJson() {
+    try {
+      const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || '/api'
+      const res = await fetch(`${baseUrl}/public/wards/geojson`)
+      if (!res.ok) throw new Error('Ward GeoJSON export failed')
+      const blob = await res.blob()
+      const downloadUrl = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = downloadUrl
+      a.download = `seefixit_wards_${new Date().toISOString().slice(0, 10)}.geojson`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setNotice('Municipal Ward Boundary GeoJSON exported successfully.')
+    } catch (err) {
+      setError(err.message || 'Failed to export Ward GeoJSON.')
+    }
+  }
+
   // Print official field dispatch work order
   async function handlePrintWorkOrder(issueId) {
     if (!issueId) return
@@ -1972,6 +2013,14 @@ function AdminDashboard({ token, user, onAuthRequired }) {
             >
               GIS 🗺️
             </button>
+            <button
+              type="button"
+              className="export-action-btn"
+              onClick={handleExportWardsGeoJson}
+              title="Export municipal ward boundary GeoJSON"
+            >
+              Wards 🌐
+            </button>
           </div>
         </div>
       </div>
@@ -2128,6 +2177,40 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                     <div className="modal-escalation-text">
                       <strong>SUPERVISORY SLA ESCALATION (Level {issueDetails.issue.escalation_level || 1})</strong>
                       <p>This grievance breached target resolution time and has been formally escalated to departmental oversight authorities.</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Citizen Resolution Appeal / Dispute Alert */}
+                {issueDetails.issue.is_disputed && (
+                  <div className="modal-dispute-alert">
+                    <div className="modal-dispute-header">
+                      <span className="modal-dispute-icon">⚖️</span>
+                      <div className="modal-dispute-text">
+                        <strong>CITIZEN RESOLUTION APPEAL / DISPUTE ACTIVE</strong>
+                        <p>Citizen dissatisfied with resolution: <em>"{issueDetails.issue.dispute_reason || 'Resolution unsatisfactory or defect persists'}"</em></p>
+                        {issueDetails.issue.disputed_at && (
+                          <small>Appealed on {new Date(issueDetails.issue.disputed_at).toLocaleString()}</small>
+                        )}
+                      </div>
+                    </div>
+                    <div className="modal-dispute-actions">
+                      <button
+                        type="button"
+                        className="btn-adjudicate-reopen"
+                        onClick={() => handleAdjudicateDispute(issueDetails.issue.issue_id || issueDetails.issue.id, 'REOPEN')}
+                        title="Reopen issue for second-pass remediation with increased priority"
+                      >
+                        🔄 Reopen for Second-Pass Remediation
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-adjudicate-uphold"
+                        onClick={() => handleAdjudicateDispute(issueDetails.issue.issue_id || issueDetails.issue.id, 'UPHOLD')}
+                        title="Uphold municipal resolution with justification"
+                      >
+                        ✅ Uphold Resolution with Justification
+                      </button>
                     </div>
                   </div>
                 )}

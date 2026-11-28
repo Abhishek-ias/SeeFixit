@@ -49,7 +49,9 @@ const {
     getIssueUpvoteStatus,
     findWardByCoordinates,
     addIssueComment,
-    getIssueComments
+    getIssueComments,
+    adjudicateDispute,
+    getDisputedIssues
 } = require("../services/issueService");
 
 const {
@@ -108,7 +110,8 @@ const {
 } = require("../services/workloadService");
 
 const {
-    getWardIssues
+    getWardIssues,
+    getWardsGeoJson
 } = require("../services/wardService");
 
 const {
@@ -2183,6 +2186,58 @@ router.post(
                 reason
             });
             return sendSuccess(res, 200, "Grievance reassigned to department supervisor", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// WARD GEOJSON EXPORTER & CITIZEN APPEAL ADJUDICATION
+// ======================================================
+
+router.get("/public/wards/geojson", async (req, res, next) => {
+    try {
+        const geojson = await getWardsGeoJson();
+        return res.status(200).json(geojson);
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.get(
+    "/admin/issues/disputed",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const limit = req.query.limit ? Number(req.query.limit) : 50;
+            const offset = req.query.offset ? Number(req.query.offset) : 0;
+            const issues = await getDisputedIssues({ limit, offset });
+            return sendSuccess(res, 200, "Disputed civic issues retrieved", {
+                totalDisputed: issues.length,
+                issues
+            });
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/issues/:id/adjudicate-dispute",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const issueId = Number(req.params.id);
+            const { decision, justification } = req.body;
+            const result = await adjudicateDispute(issueId, {
+                decision,
+                justification,
+                performedByUserId: req.user.userId
+            });
+            return sendSuccess(res, 200, "Dispute adjudication completed successfully", result);
         } catch (err) {
             next(err);
         }

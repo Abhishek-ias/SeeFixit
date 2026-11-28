@@ -158,9 +158,107 @@ async function getWardIssues(wardId, { page = 1, limit = 20, status = null } = {
     };
 }
 
+/**
+ * Exports registered municipal wards as an RFC 7946 compliant GeoJSON FeatureCollection.
+ * Includes demographic metadata, active grievance counts, and health status tags.
+ */
+async function getWardsGeoJson() {
+    const query = `
+        SELECT
+            mw.id,
+            mw.ward_number,
+            mw.name,
+            mw.zone_name,
+            mw.population,
+            mw.min_lat,
+            mw.max_lat,
+            mw.min_lng,
+            mw.max_lng,
+            mw.center_lat,
+            mw.center_lng,
+            COUNT(ci.id)::int AS total_issues,
+            COUNT(CASE WHEN ci.status IN ('OPEN', 'IN_PROGRESS', 'ON_HOLD', 'REOPENED') THEN 1 END)::int AS active_issues,
+            COUNT(CASE WHEN ci.status = 'RESOLVED' THEN 1 END)::int AS resolved_issues,
+            COUNT(CASE WHEN ci.is_escalated = TRUE AND ci.status != 'RESOLVED' THEN 1 END)::int AS escalated_issues,
+            COALESCE(SUM(ci.upvote_count), 0)::int AS total_upvotes
+        FROM municipal_wards mw
+        LEFT JOIN civic_issues ci ON mw.id = ci.ward_id
+        GROUP BY mw.id
+        ORDER BY mw.ward_number ASC;
+    `;
+
+    const res = await pool.query(query);
+    const features = res.rows.map((w) => {
+        const minLat = Number(w.min_lat);
+        const maxLat = Number(w.max_lat);
+        const minLng = Number(w.min_lng);
+        const maxLng = Number(w.max_lng);
+
+        // Construct 5-point closed polygon GeoJSON ring: [lng, lat]
+        const coordinates = [[
+            [minLng, minLat],
+            [maxLng, minLat],
+            [maxLng, maxLat],
+            [minLng, maxLat],
+            [minLng, minLat]
+        ]];
+
+        const resolutionRate = w.total_issues > 0
+            ? Math.round((w.resolved_issues / w.total_issues) * 100)
+            : 100;
+
+        let healthTier = "OPTIMAL";
+        if (w.escalated_issues >= 2 || w.active_issues >= 15) {
+            healthTier = "CRITICAL_BACKLOG";
+        } else if (w.active_issues >= 8) {
+            healthTier = "NEEDS_ATTENTION";
+        }
+
+        return {
+            type: "Feature",
+            id: w.id,
+            geometry: {
+                type: "Polygon",
+                coordinates
+            },
+            properties: {
+                wardId: w.id,
+                wardNumber: w.ward_number,
+                name: w.name,
+                zone: w.zone_name,
+                population: w.population || 0,
+                center: {
+                    latitude: Number(w.center_lat) || ((minLat + maxLat) / 2),
+                    longitude: Number(w.center_lng) || ((minLng + maxLng) / 2)
+                },
+                metrics: {
+                    totalIssues: w.total_issues,
+                    activeIssues: w.active_issues,
+                    resolvedIssues: w.resolved_issues,
+                    escalatedIssues: w.escalated_issues,
+                    totalUpvotes: w.total_upvotes,
+                    resolutionRate
+                },
+                healthTier
+            }
+        };
+    });
+
+    return {
+        type: "FeatureCollection",
+        metadata: {
+            platform: "SeeFixit Municipal GIS",
+            generatedAt: new Date().toISOString(),
+            totalWards: features.length
+        },
+        features
+    };
+}
+
 module.exports = {
     findWardByCoordinates,
     getAllWards,
     getWardAnalytics,
-    getWardIssues
+    getWardIssues,
+    getWardsGeoJson
 };

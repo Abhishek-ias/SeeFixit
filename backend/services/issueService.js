@@ -1630,6 +1630,19 @@ async function submitResolutionFeedback({ civicIssueId, userId, rating, comment,
         isSatisfied !== undefined ? isSatisfied : (rating >= 3)
     ]);
 
+    const isSat = isSatisfied !== undefined ? isSatisfied : (rating >= 3);
+    const isDisputed = !isSat || Number(rating) <= 2;
+
+    if (isDisputed) {
+        await pool.query(`
+            UPDATE civic_issues
+            SET is_disputed = TRUE,
+                disputed_at = CURRENT_TIMESTAMP,
+                dispute_reason = $1
+            WHERE id = $2;
+        `, [comment || "Citizen reported dissatisfaction with verified resolution", civicIssueId]);
+    }
+
     await pool.query(
         `INSERT INTO audit_logs (
             entity_type,
@@ -1652,6 +1665,121 @@ async function submitResolutionFeedback({ civicIssueId, userId, rating, comment,
     );
 
     return res.rows[0];
+}
+
+/**
+ * Adjudicates a citizen appeal on a resolved grievance.
+ * If decision === 'REOPEN', sets status to REOPENED and boosts priority (+10).
+ * If decision === 'UPHOLD', keeps status as RESOLVED and records justification.
+ */
+async function adjudicateDispute(issueId, { decision, justification, performedByUserId }) {
+    if (!["REOPEN", "UPHOLD"].includes(decision)) {
+        throw new AppError("Invalid adjudication decision: must be 'REOPEN' or 'UPHOLD'", 400);
+    }
+
+    if (!justification || justification.trim().length < 5) {
+        throw new AppError("A detailed justification (minimum 5 characters) is required for dispute adjudication", 400);
+    }
+
+    const issueRes = await pool.query("SELECT id, title, status, priority_score, is_disputed FROM civic_issues WHERE id = $1;", [issueId]);
+    if (issueRes.rows.length === 0) {
+        throw new AppError("Civic issue not found", 404);
+    }
+    const issue = issueRes.rows[0];
+
+    const adjudicationMeta = {
+        decision,
+        justification: justification.trim(),
+        adjudicatedAt: new Date().toISOString(),
+        adjudicatedByUserId: performedByUserId
+    };
+
+    let newStatus = issue.status;
+    let newPriority = issue.priority_score;
+    let officialNote = "";
+
+    if (decision === "REOPEN") {
+        newStatus = "REOPENED";
+        newPriority = Math.min(100, (Number(issue.priority_score) || 50) + 10);
+        officialNote = `🔄 [DISPUTE ADJUDICATION: REOPENED] Citizen resolution appeal upheld by municipal authorities. Grievance reopened for second-pass remediation. Justification: ${justification.trim()}`;
+
+        await pool.query(`
+            UPDATE civic_issues
+            SET status = 'REOPENED',
+                is_disputed = FALSE,
+                priority_score = $1,
+                dispute_adjudication = $2
+            WHERE id = $3;
+        `, [newPriority, JSON.stringify(adjudicationMeta), issueId]);
+
+        await pool.query(`
+            INSERT INTO audit_logs (entity_type, entity_id, action, performed_by, details)
+            VALUES ('CIVIC_ISSUE', $1, 'DISPUTE_ADJUDICATED_REOPEN', $2, $3);
+        `, [issueId, performedByUserId, JSON.stringify(adjudicationMeta)]);
+    } else {
+        newStatus = "RESOLVED";
+        officialNote = `✅ [DISPUTE ADJUDICATION: RESOLUTION UPHELD] Resolution inspected and confirmed compliant with municipal quality standards. Justification: ${justification.trim()}`;
+
+        await pool.query(`
+            UPDATE civic_issues
+            SET is_disputed = FALSE,
+                dispute_adjudication = $1
+            WHERE id = $2;
+        `, [JSON.stringify(adjudicationMeta), issueId]);
+
+        await pool.query(`
+            INSERT INTO audit_logs (entity_type, entity_id, action, performed_by, details)
+            VALUES ('CIVIC_ISSUE', $1, 'DISPUTE_ADJUDICATED_UPHELD', $2, $3);
+        `, [issueId, performedByUserId, JSON.stringify(adjudicationMeta)]);
+    }
+
+    // Add official comment
+    await pool.query(`
+        INSERT INTO issue_comments (civic_issue_id, user_id, comment, is_official_response)
+        VALUES ($1, $2, $3, TRUE);
+    `, [issueId, performedByUserId, officialNote]);
+
+    return {
+        issueId,
+        decision,
+        status: newStatus,
+        priorityScore: newPriority,
+        justification: justification.trim(),
+        officialNote,
+        adjudicatedAt: adjudicationMeta.adjudicatedAt
+    };
+}
+
+/**
+ * Retrieves all currently disputed civic issues.
+ */
+async function getDisputedIssues({ limit = 50, offset = 0 } = {}) {
+    const query = `
+        SELECT
+            ci.id,
+            ci.title,
+            ci.category,
+            ci.status,
+            ci.priority_score,
+            ci.is_disputed,
+            ci.disputed_at,
+            ci.dispute_reason,
+            ci.resolved_at,
+            d.name AS department_name,
+            mw.ward_number,
+            mw.name AS ward_name,
+            rf.rating AS citizen_rating,
+            rf.comment AS citizen_feedback_comment
+        FROM civic_issues ci
+        JOIN departments d ON ci.department_id = d.id
+        LEFT JOIN municipal_wards mw ON ci.ward_id = mw.id
+        LEFT JOIN resolution_feedback rf ON ci.id = rf.civic_issue_id
+        WHERE ci.is_disputed = TRUE
+        ORDER BY ci.disputed_at DESC
+        LIMIT $1 OFFSET $2;
+    `;
+    const res = await pool.query(query, [Number(limit), Number(offset)]);
+    return res.rows;
 }
 
 async function getResolutionFeedback(civicIssueId) {
@@ -2324,5 +2452,7 @@ module.exports = {
     getIssueUpvoteStatus,
     generateIncidentBriefing,
     addIssueComment,
-    getIssueComments
+    getIssueComments,
+    adjudicateDispute,
+    getDisputedIssues
 };

@@ -1097,6 +1097,87 @@
   line-height: 1.35;
 }
 
+/* ── Citizen Resolution Appeal / Dispute Alert ── */
+.modal-dispute-alert {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-left: 5px solid #d97706;
+  border-radius: 8px;
+  padding: 0.85rem 1.15rem;
+  margin-bottom: 1.25rem;
+}
+
+.modal-dispute-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.modal-dispute-icon {
+  font-size: 1.4rem;
+}
+
+.modal-dispute-text strong {
+  display: block;
+  font-size: 0.85rem;
+  color: #92400e;
+  margin-bottom: 0.2rem;
+}
+
+.modal-dispute-text p {
+  margin: 0 0 0.25rem 0;
+  font-size: 0.8rem;
+  color: #78350f;
+  line-height: 1.35;
+}
+
+.modal-dispute-text small {
+  display: block;
+  font-size: 0.72rem;
+  color: #b45309;
+}
+
+.modal-dispute-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed #fcd34d;
+}
+
+.btn-adjudicate-reopen {
+  background: #dc2626;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-adjudicate-reopen:hover {
+  background: #b91c1c;
+}
+
+.btn-adjudicate-uphold {
+  background: #059669;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-adjudicate-uphold:hover {
+  background: #047857;
+}
+
 /* ── Navigation Direction Link in Modal ── */
 .modal-directions-link {
   display: inline-flex;

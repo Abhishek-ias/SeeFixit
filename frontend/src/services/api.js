@@ -379,6 +379,22 @@ export const adminApi = {
       body: data,
       token,
     }),
+
+  getDisputedIssues: (params = {}, token) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+      )
+    ).toString();
+    return apiRequest(`/admin/issues/disputed${query ? `?${query}` : ''}`, { token });
+  },
+
+  adjudicateDispute: (issueId, data, token) =>
+    apiRequest(`/admin/issues/${issueId}/adjudicate-dispute`, {
+      method: 'POST',
+      body: data,
+      token,
+    }),
 };
 
 /**
@@ -503,6 +519,9 @@ export const categoryApi = {
 export const publicApi = {
   getIssueTracking: (id) =>
     apiRequest(`/public/issues/${id}`),
+
+  getWardsGeoJson: () =>
+    apiRequest('/public/wards/geojson'),
 };
 
 /**
@@ -511,6 +530,9 @@ export const publicApi = {
 export const wardApi = {
   getAll: () =>
     apiRequest('/wards'),
+
+  getGeoJson: () =>
+    apiRequest('/public/wards/geojson'),
 
   getAnalytics: (wardId) =>
     apiRequest(`/wards/${wardId}/analytics`),
