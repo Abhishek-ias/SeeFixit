@@ -2088,6 +2088,21 @@ async function getPublicIssueTracking(issueId) {
             ci.created_at,
             ci.resolved_at,
             ci.ward_id,
+            ci.is_disputed,
+            ci.dispute_reason,
+            ci.dispute_evidence_url,
+            ci.disputed_at,
+            ci.dispute_adjudication,
+            ci.contractor_id,
+            ci.assigned_crew_name,
+            ci.remediation_notes,
+            ci.remediation_cost,
+            ci.before_after_verified,
+            ci.verified_at,
+            ci.verified_by_user_id,
+            con.name AS assigned_contractor_name,
+            con.tier AS assigned_contractor_tier,
+            u_verif.name AS verified_by_name,
             mw.ward_number,
             mw.name AS ward_name,
             mw.zone_name,
@@ -2104,8 +2119,17 @@ async function getPublicIssueTracking(issueId) {
         LEFT JOIN municipal_wards mw ON ci.ward_id = mw.id
         LEFT JOIN categories c ON ci.category = c.code
         LEFT JOIN reports r ON ci.id = r.civic_issue_id
+        LEFT JOIN contractors con ON ci.contractor_id = con.id
+        LEFT JOIN users u_verif ON ci.verified_by_user_id = u_verif.id
         WHERE ci.id = $1
-        GROUP BY ci.id, ci.title, ci.category, ci.status, ci.priority_score, ci.upvote_count, ci.latitude, ci.longitude, ci.created_at, ci.resolved_at, ci.ward_id, mw.ward_number, mw.name, mw.zone_name, d.name, c.name, c.icon, c.sla_hours;
+        GROUP BY
+            ci.id, ci.title, ci.category, ci.status, ci.priority_score, ci.upvote_count,
+            ci.latitude, ci.longitude, ci.created_at, ci.resolved_at, ci.ward_id,
+            ci.is_disputed, ci.dispute_reason, ci.dispute_evidence_url, ci.disputed_at, ci.dispute_adjudication,
+            ci.contractor_id, ci.assigned_crew_name, ci.remediation_notes, ci.remediation_cost,
+            ci.before_after_verified, ci.verified_at, ci.verified_by_user_id,
+            con.name, con.tier, u_verif.name,
+            mw.ward_number, mw.name, mw.zone_name, d.name, c.name, c.icon, c.sla_hours;
     `;
     const issueRes = await pool.query(issueQuery, [issueId]);
     if (issueRes.rows.length === 0) {

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { issueApi } from '../services/api'
+import { issueApi, publicApi } from '../services/api'
 import './MapView.css'
 
 const CATEGORIES = [
@@ -68,11 +68,31 @@ function createHotspotIcon(hotspot) {
   })
 }
 
+function createCrossAgencyIcon(cluster) {
+  const urgency = cluster.jointPriorityScore || 50
+  const color = urgency >= 80 ? '#7c3aed' : '#9333ea'
+
+  return L.divIcon({
+    className: 'cross-agency-marker-container',
+    html: `
+      <div class="cross-agency-pulse-badge" style="background-color: ${color}; box-shadow: 0 0 0 6px ${color}33;">
+        <span class="cross-agency-badge-icon">⚡</span>
+        <span class="cross-agency-badge-count">${cluster.departments?.length || 2}</span>
+      </div>
+    `,
+    iconSize: [40, 40],
+    iconAnchor: [20, 20],
+    popupAnchor: [0, -20],
+  })
+}
+
 function MapView() {
   const mapContainerRef = useRef(null)
   const mapInstanceRef = useRef(null)
-  const markersLayerRef = useRef(null)
+  const wardsLayerRef = useRef(null)
   const hotspotsLayerRef = useRef(null)
+  const crossAgencyLayerRef = useRef(null)
+  const markersLayerRef = useRef(null)
   const markerMapRef = useRef(new Map())
 
   const [issues, setIssues] = useState([])
@@ -81,9 +101,24 @@ function MapView() {
   const [selectedCategory, setSelectedCategory] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('')
   const [selectedIssue, setSelectedIssue] = useState(null)
+
+  // Ward GIS Choropleth state
+  const [showWards, setShowWards] = useState(true)
+  const [wardsGeoJson, setWardsGeoJson] = useState(null)
+
+  // Chronic Hotspots state
   const [showHotspots, setShowHotspots] = useState(false)
   const [hotspots, setHotspots] = useState([])
   const [selectedHotspot, setSelectedHotspot] = useState(null)
+
+  // Cross-Agency Clusters state
+  const [showCrossAgency, setShowCrossAgency] = useState(false)
+  const [crossAgencyClusters, setCrossAgencyClusters] = useState([])
+  const [selectedCrossAgency, setSelectedCrossAgency] = useState(null)
+
+  // Legend toggle
+  const [showLegend, setShowLegend] = useState(false)
+
   const [, setUserLocation] = useState(null)
   const [locating, setLocating] = useState(false)
 
@@ -104,11 +139,18 @@ function MapView() {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map)
 
-    const markersGroup = L.featureGroup().addTo(map)
-    markersLayerRef.current = markersGroup
+    // Layer hierarchy: Wards (bottom polygon) -> Hotspots/Cross-agency (middle buffers) -> Markers (top pins)
+    const wardsGroup = L.featureGroup().addTo(map)
+    wardsLayerRef.current = wardsGroup
+
+    const crossAgencyGroup = L.featureGroup().addTo(map)
+    crossAgencyLayerRef.current = crossAgencyGroup
 
     const hotspotsGroup = L.featureGroup().addTo(map)
     hotspotsLayerRef.current = hotspotsGroup
+
+    const markersGroup = L.featureGroup().addTo(map)
+    markersLayerRef.current = markersGroup
 
     mapInstanceRef.current = map
 
@@ -142,7 +184,23 @@ function MapView() {
     return () => { active = false }
   }, [selectedCategory, selectedStatus])
 
-  // 2b. Fetch chronic hotspots
+  // 3. Fetch Ward GeoJSON
+  useEffect(() => {
+    let active = true
+
+    publicApi.getWardsGeoJson()
+      .then((data) => {
+        if (!active) return
+        setWardsGeoJson(data)
+      })
+      .catch((err) => {
+        console.error('Failed to load wards GeoJSON:', err.message)
+      })
+
+    return () => { active = false }
+  }, [])
+
+  // 4. Fetch chronic hotspots
   useEffect(() => {
     let active = true
 
@@ -162,7 +220,114 @@ function MapView() {
     return () => { active = false }
   }, [selectedCategory])
 
-  // 3. Render and synchronize markers whenever issues change
+  // 5. Fetch cross-agency conflict clusters
+  useEffect(() => {
+    let active = true
+
+    publicApi.getCrossAgencyClusters({ radius: 180, days: 90 })
+      .then((res) => {
+        if (!active) return
+        setCrossAgencyClusters(res?.data?.clusters ?? [])
+      })
+      .catch(() => {
+        if (!active) return
+        setCrossAgencyClusters([])
+      })
+
+    return () => { active = false }
+  }, [])
+
+  // 6. Render Ward Boundary Choropleth Layer
+  useEffect(() => {
+    const layer = wardsLayerRef.current
+    if (!layer) return
+
+    layer.clearLayers()
+    if (!showWards || !wardsGeoJson || !wardsGeoJson.features) return
+
+    const geoJsonLayer = L.geoJSON(wardsGeoJson, {
+      style: (feature) => {
+        const tier = feature?.properties?.healthTier || 'OPTIMAL'
+        const colors = {
+          OPTIMAL: { stroke: '#059669', fill: '#10b981', fillOpacity: 0.16 },
+          NEEDS_ATTENTION: { stroke: '#d97706', fill: '#f59e0b', fillOpacity: 0.22 },
+          CRITICAL_BACKLOG: { stroke: '#dc2626', fill: '#ef4444', fillOpacity: 0.28 },
+        }[tier] || { stroke: '#059669', fill: '#10b981', fillOpacity: 0.16 }
+
+        return {
+          color: colors.stroke,
+          weight: 2,
+          opacity: 0.9,
+          fillColor: colors.fill,
+          fillOpacity: colors.fillOpacity,
+        }
+      },
+      onEachFeature: (feature, featureLayer) => {
+        const p = feature.properties || {}
+        const m = p.metrics || {}
+
+        featureLayer.on({
+          mouseover: () => {
+            featureLayer.setStyle({
+              weight: 3.5,
+              color: '#1e293b',
+              fillOpacity: 0.35,
+            })
+            featureLayer.bringToFront()
+          },
+          mouseout: () => {
+            geoJsonLayer.resetStyle(featureLayer)
+          },
+        })
+
+        const tierBadge = {
+          OPTIMAL: '<span class="ward-tier-badge optimal">🟢 Optimal Operations</span>',
+          NEEDS_ATTENTION: '<span class="ward-tier-badge attention">🟡 Needs Attention</span>',
+          CRITICAL_BACKLOG: '<span class="ward-tier-badge critical">🔴 Critical Backlog</span>',
+        }[p.healthTier] || ''
+
+        const popupContent = `
+          <div class="ward-choropleth-popup">
+            <div class="ward-popup-header">
+              <span class="ward-popup-number">${p.wardNumber || 'WARD'}</span>
+              ${tierBadge}
+            </div>
+            <h3 class="ward-popup-title">${p.name || 'Municipal Ward'}</h3>
+            <p class="ward-popup-sub">🏛️ ${p.zone || 'Zone'} · 👥 ${(p.population || 0).toLocaleString()} residents</p>
+
+            <div class="ward-metrics-grid">
+              <div class="ward-metric-item">
+                <span class="metric-val">${m.totalIssues || 0}</span>
+                <span class="metric-lbl">Total Reports</span>
+              </div>
+              <div class="ward-metric-item">
+                <span class="metric-val active-val">${m.activeIssues || 0}</span>
+                <span class="metric-lbl">Active Backlog</span>
+              </div>
+              <div class="ward-metric-item">
+                <span class="metric-val">${m.resolutionRate ?? 100}%</span>
+                <span class="metric-lbl">Resolution Rate</span>
+              </div>
+              <div class="ward-metric-item">
+                <span class="metric-val escalated-val">${m.escalatedIssues || 0}</span>
+                <span class="metric-lbl">Escalated</span>
+              </div>
+            </div>
+
+            <div class="ward-popup-footer">
+              <span>👍 ${m.totalUpvotes || 0} community upvotes</span>
+              <a href="/track?tab=ward" class="ward-popup-link">Explore Ward Feed ↗</a>
+            </div>
+          </div>
+        `
+        featureLayer.bindPopup(popupContent, { maxWidth: 320, className: 'custom-leaflet-popup' })
+      },
+    })
+
+    layer.addLayer(geoJsonLayer)
+  }, [showWards, wardsGeoJson])
+
+  // 7. Render and synchronize markers whenever issues change
   useEffect(() => {
     const map = mapInstanceRef.current
     const layer = markersLayerRef.current
@@ -216,13 +381,13 @@ function MapView() {
       markerMapRef.current.set(issue.id, marker)
     })
 
-    // Auto-fit viewport bounds if issues are loaded
-    if (bounds.length > 0) {
+    // Auto-fit viewport bounds if issues are loaded and bounds exist
+    if (bounds.length > 0 && !selectedHotspot && !selectedCrossAgency) {
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 })
     }
-  }, [issues])
+  }, [issues, selectedHotspot, selectedCrossAgency])
 
-  // 3b. Render Chronic Hotspot Clusters Layer
+  // 8. Render Chronic Hotspot Clusters Layer
   useEffect(() => {
     const layer = hotspotsLayerRef.current
     if (!layer) return
@@ -269,13 +434,81 @@ function MapView() {
       marker.bindPopup(popupContent, { maxWidth: 300, className: 'custom-leaflet-popup' })
       circle.bindPopup(popupContent, { maxWidth: 300, className: 'custom-leaflet-popup' })
 
-      marker.on('click', () => setSelectedHotspot(h))
-      circle.on('click', () => setSelectedHotspot(h))
+      marker.on('click', () => {
+        setSelectedHotspot(h)
+        setSelectedCrossAgency(null)
+      })
+      circle.on('click', () => {
+        setSelectedHotspot(h)
+        setSelectedCrossAgency(null)
+      })
 
       circle.addTo(layer)
       marker.addTo(layer)
     })
   }, [showHotspots, hotspots])
+
+  // 9. Render Cross-Agency Conflict Clusters Layer
+  useEffect(() => {
+    const layer = crossAgencyLayerRef.current
+    if (!layer) return
+
+    layer.clearLayers()
+    if (!showCrossAgency || crossAgencyClusters.length === 0) return
+
+    crossAgencyClusters.forEach((c) => {
+      const circle = L.circle([c.center.latitude, c.center.longitude], {
+        radius: c.radiusMeters,
+        color: '#7c3aed',
+        fillColor: '#8b5cf6',
+        fillOpacity: 0.18,
+        weight: 2,
+        dashArray: '6, 6',
+      })
+
+      const marker = L.marker([c.center.latitude, c.center.longitude], {
+        icon: createCrossAgencyIcon(c),
+      })
+
+      const deptTags = c.departments
+        ? c.departments.map((d) => `<span class="cross-dept-tag">🏛️ ${d.name}</span>`).join('')
+        : ''
+
+      const popupContent = `
+        <div class="cross-agency-popup-card">
+          <div class="cross-agency-popup-header">
+            <span class="cross-agency-badge">⚡ MULTI-AGENCY CONFLICT</span>
+            <span class="cross-agency-urgency">Urgency ${c.jointPriorityScore || 50}/100</span>
+          </div>
+          <h4 class="cross-agency-title">Inter-Agency Infrastructure Conflict</h4>
+          <div class="cross-agency-depts">
+            ${deptTags}
+          </div>
+          <p class="cross-agency-directive">
+            <strong>Joint Engineering Directive:</strong> ${c.directive || 'Multi-department joint intervention required.'}
+          </p>
+          <div class="cross-agency-stats">
+            <span>📍 <strong>${c.totalIssues}</strong> co-located defect${c.totalIssues !== 1 ? 's' : ''} in ~${c.radiusMeters}m radius</span>
+          </div>
+        </div>
+      `
+
+      marker.bindPopup(popupContent, { maxWidth: 340, className: 'custom-leaflet-popup' })
+      circle.bindPopup(popupContent, { maxWidth: 340, className: 'custom-leaflet-popup' })
+
+      marker.on('click', () => {
+        setSelectedCrossAgency(c)
+        setSelectedHotspot(null)
+      })
+      circle.on('click', () => {
+        setSelectedCrossAgency(c)
+        setSelectedHotspot(null)
+      })
+
+      circle.addTo(layer)
+      marker.addTo(layer)
+    })
+  }, [showCrossAgency, crossAgencyClusters])
 
   // Zoom into specific issue
   const handleSelectIssue = useCallback((issue) => {
@@ -306,7 +539,6 @@ function MapView() {
         const map = mapInstanceRef.current
         if (map) {
           map.setView([lat, lng], 15, { animate: true })
-          // Add pulse circle
           L.circleMarker([lat, lng], {
             radius: 9,
             fillColor: '#3b82f6',
@@ -327,7 +559,9 @@ function MapView() {
 
   const displayedIssues = selectedHotspot
     ? issues.filter((i) => selectedHotspot.issues.some((hi) => hi.id === i.id))
-    : issues
+    : selectedCrossAgency
+      ? issues.filter((i) => selectedCrossAgency.issues.some((ci) => ci.id === i.id))
+      : issues
 
   return (
     <div className="map-view-page">
@@ -335,8 +569,8 @@ function MapView() {
       <div className="map-controls-header">
         <div className="map-title-badge">
           <span className="live-pulse"></span>
-          <strong>CIVIC ISSUES MAP</strong>
-          <span className="issue-counter">({issues.length} active)</span>
+          <strong>CIVIC GIS MAP</strong>
+          <span className="issue-counter">({issues.length} defects)</span>
         </div>
 
         <div className="map-filter-group">
@@ -362,14 +596,43 @@ function MapView() {
           </select>
 
           <button
+            type="button"
+            onClick={() => setShowWards((prev) => !prev)}
+            className={`map-toggle-btn wards-btn ${showWards ? 'active' : ''}`}
+            title="Toggle municipal ward boundaries"
+          >
+            🌐 Wards ({wardsGeoJson?.features?.length || 0})
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowHotspots((prev) => !prev)}
             className={`map-hotspots-toggle ${showHotspots ? 'active' : ''}`}
             title="Toggle chronic hotspot clusters"
           >
-            🔥 Hotspots ({hotspots.length})
+            🔥 Chronic ({hotspots.length})
           </button>
 
           <button
+            type="button"
+            onClick={() => setShowCrossAgency((prev) => !prev)}
+            className={`map-toggle-btn cross-agency-btn ${showCrossAgency ? 'active' : ''}`}
+            title="Toggle cross-agency conflict hotspots"
+          >
+            ⚡ Inter-Agency ({crossAgencyClusters.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowLegend((prev) => !prev)}
+            className={`map-toggle-btn legend-btn ${showLegend ? 'active' : ''}`}
+            title="Toggle Map Legend"
+          >
+            🗺️ Legend
+          </button>
+
+          <button
+            type="button"
             onClick={handleLocateMe}
             className="map-locate-btn"
             disabled={locating}
@@ -390,6 +653,62 @@ function MapView() {
       <div className="map-canvas-wrapper">
         <div ref={mapContainerRef} className="leaflet-map-canvas" />
 
+        {/* ── Floating Map Legend ── */}
+        {showLegend && (
+          <div className="map-floating-legend">
+            <div className="legend-header">
+              <h4>Municipal GIS Legend</h4>
+              <button
+                type="button"
+                className="legend-close-btn"
+                onClick={() => setShowLegend(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="legend-content">
+              <div className="legend-section">
+                <span className="legend-sec-title">🏛️ Ward Health Tiers</span>
+                <div className="legend-item">
+                  <span className="legend-color-box tier-optimal"></span>
+                  <span>Optimal (&lt;8 active, &lt;2 escalated)</span>
+                </div>
+                <div className="legend-item">
+                  <span className="legend-color-box tier-attention"></span>
+                  <span>Needs Attention (8–14 active)</span>
+                </div>
+                <div className="legend-item">
+                  <span className="legend-color-box tier-critical"></span>
+                  <span>Critical Backlog (15+ active / 2+ esc)</span>
+                </div>
+              </div>
+
+              <div className="legend-section">
+                <span className="legend-sec-title">📍 Spatial Clusters</span>
+                <div className="legend-item">
+                  <span className="legend-badge-icon">🔥</span>
+                  <span>Chronic Category Hotspot (300m)</span>
+                </div>
+                <div className="legend-item">
+                  <span className="legend-badge-icon">⚡</span>
+                  <span>Cross-Agency Conflict (180m buffer)</span>
+                </div>
+              </div>
+
+              <div className="legend-section">
+                <span className="legend-sec-title">📌 Status Color Codes</span>
+                <div className="legend-grid">
+                  <span className="status-dot-label">🟡 Open</span>
+                  <span className="status-dot-label">🔵 In Progress</span>
+                  <span className="status-dot-label">🟣 On Hold</span>
+                  <span className="status-dot-label">🟢 Resolved</span>
+                  <span className="status-dot-label">🟠 Reopened</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ── Collapsible Side Drawer ── */}
         <aside className="map-side-drawer">
           <div className="drawer-header">
@@ -400,13 +719,31 @@ function MapView() {
           {selectedHotspot && (
             <div className="hotspot-filter-banner">
               <div className="hotspot-filter-info">
-                <strong>🔥 Hotspot: {selectedHotspot.primaryCategory}</strong>
+                <strong>🔥 Chronic: {selectedHotspot.primaryCategory}</strong>
                 <span>({selectedHotspot.totalIssues} recurring issues)</span>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedHotspot(null)}
                 className="clear-hotspot-filter-btn"
                 title="Reset cluster filter"
+              >
+                ✕ Clear
+              </button>
+            </div>
+          )}
+
+          {selectedCrossAgency && (
+            <div className="cross-agency-filter-banner">
+              <div className="cross-agency-filter-info">
+                <strong>⚡ Joint Intervention Required</strong>
+                <span>({selectedCrossAgency.departments.map((d) => d.name).join(' & ')})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCrossAgency(null)}
+                className="clear-hotspot-filter-btn"
+                title="Reset conflict filter"
               >
                 ✕ Clear
               </button>

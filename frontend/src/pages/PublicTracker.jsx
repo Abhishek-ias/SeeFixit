@@ -291,19 +291,87 @@ function PublicTracker({ token, onAuthRequired }) {
                 </div>
               </div>
 
-              {/* Before & After Photo Evidence Verification */}
-              {(issue.initial_image || issue.resolution_image) && (
+              {/* Municipal Field Crew & Contractor Dispatch Banner */}
+              {(issue.assigned_contractor_name || issue.assigned_crew_name) && (
+                <div className="tracker-dispatch-card">
+                  <div className="dispatch-icon">🏗️</div>
+                  <div className="dispatch-details">
+                    <div className="dispatch-title">
+                      Assigned Municipal Contractor & Field Crew
+                    </div>
+                    <div className="dispatch-body">
+                      {issue.assigned_contractor_name && (
+                        <span>
+                          Contractor: <strong>{issue.assigned_contractor_name}</strong>{' '}
+                          <span className="dispatch-tier-tag">{issue.assigned_contractor_tier || 'Prime'}</span>
+                        </span>
+                      )}
+                      {issue.assigned_crew_name && (
+                        <span>
+                          {issue.assigned_contractor_name ? ' · ' : ''}Field Crew: 👷 <strong>{issue.assigned_crew_name}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Senior Inspector Formal Verification Approval Banner */}
+              {issue.before_after_verified && (
+                <div className="tracker-inspector-verified-box">
+                  <div className="inspector-icon">🏅</div>
+                  <div className="inspector-details">
+                    <strong>Senior Municipal Inspector Verification Signed Off</strong>
+                    <p>
+                      Remediation quality and site restoration verified by{' '}
+                      <strong>{issue.verified_by_name || 'Senior Field Inspector'}</strong>
+                      {issue.verified_at && (
+                        <>
+                          {' '}on{' '}
+                          {new Date(issue.verified_at).toLocaleDateString([], {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                        </>
+                      )}
+                      . Work order closed with statutory integrity approval.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Citizen Dispute / Appeal Banner */}
+              {issue.is_disputed && (
+                <div className="tracker-dispute-alert-box">
+                  <div className="dispute-alert-icon">⚠️</div>
+                  <div className="dispute-alert-details">
+                    <strong>Resolution Formally Disputed by Citizen Appellant</strong>
+                    <p>
+                      This remediation has been appealed and escalated for municipal supervisory review.
+                      {issue.dispute_reason && (
+                        <span className="dispute-reason-quote">
+                          {' '}Appellant remarks: "{issue.dispute_reason}"
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Before, After & Dispute Photographic Evidence Verification */}
+              {(issue.initial_image || issue.resolution_image || issue.dispute_evidence_url) && (
                 <div className="tracker-evidence-grid">
                   {issue.initial_image && (
                     <div className="tracker-photo-card">
-                      <div className="photo-label citizen-label">📸 Reported by Citizen</div>
+                      <div className="photo-label citizen-label">📸 Before: Reported by Citizen</div>
                       <img src={issue.initial_image} alt="Reported problem" loading="lazy" />
                     </div>
                   )}
 
                   {issue.resolution_image ? (
                     <div className="tracker-photo-card">
-                      <div className="photo-label officer-label">✅ Resolution Evidence by Authority</div>
+                      <div className="photo-label officer-label">✅ After: Remediated by Field Crew</div>
                       <img src={issue.resolution_image} alt="Resolved problem" loading="lazy" />
                       {issue.resolution_notes && (
                         <p className="resolution-caption">"{issue.resolution_notes}"</p>
@@ -313,6 +381,16 @@ function PublicTracker({ token, onAuthRequired }) {
                     <div className="tracker-photo-card awaiting-evidence">
                       <div className="awaiting-icon">⏳</div>
                       <p>Authority resolution evidence pending investigation.</p>
+                    </div>
+                  )}
+
+                  {issue.dispute_evidence_url && (
+                    <div className="tracker-photo-card dispute-photo-card">
+                      <div className="photo-label dispute-label">⚠️ Citizen Appeal Photographic Proof</div>
+                      <img src={issue.dispute_evidence_url} alt="Dispute evidence proof" loading="lazy" />
+                      {issue.dispute_reason && (
+                        <p className="resolution-caption dispute-caption">"{issue.dispute_reason}"</p>
+                      )}
                     </div>
                   )}
                 </div>

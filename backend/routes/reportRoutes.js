@@ -2211,7 +2211,23 @@ router.post(
 router.get("/public/wards/geojson", async (req, res, next) => {
     try {
         const geojson = await getWardsGeoJson();
+        res.setHeader("Content-Type", "application/geo+json");
+        res.setHeader("Cache-Control", "public, max-age=60");
         return res.status(200).json(geojson);
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.get("/public/gis/cross-agency-clusters", async (req, res, next) => {
+    try {
+        const radiusMeters = req.query.radius ? Number(req.query.radius) : 180;
+        const days = req.query.days ? Number(req.query.days) : 90;
+        const clusters = await detectCrossAgencyClusters({ radiusMeters, days });
+        return sendSuccess(res, 200, "Cross-agency chronic clusters retrieved", {
+            totalClusters: clusters.length,
+            clusters
+        });
     } catch (err) {
         next(err);
     }

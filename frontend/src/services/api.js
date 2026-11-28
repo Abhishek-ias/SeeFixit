@@ -564,6 +564,15 @@ export const publicApi = {
 
   getWardsGeoJson: () =>
     apiRequest('/public/wards/geojson'),
+
+  getCrossAgencyClusters: (params = {}) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+      )
+    ).toString();
+    return apiRequest(`/public/gis/cross-agency-clusters${query ? `?${query}` : ''}`);
+  },
 };
 
 /**
