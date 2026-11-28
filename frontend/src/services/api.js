@@ -321,6 +321,18 @@ export const adminApi = {
       body: data,
       token,
     }),
+
+  getBackups: (token) =>
+    apiRequest('/admin/system/backups', { token }),
+
+  createBackup: (token) =>
+    apiRequest('/admin/system/backups', {
+      method: 'POST',
+      token,
+    }),
+
+  verifyBackup: (filename, token) =>
+    apiRequest(`/admin/system/backups/${encodeURIComponent(filename)}/verify`, { token }),
 };
 
 /**

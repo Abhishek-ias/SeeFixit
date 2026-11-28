@@ -128,14 +128,33 @@ app.get(
 
 async function readinessHandler(req, res) {
     try {
+        const start = Date.now();
         await pool.query("SELECT 1");
+        const dbLatencyMs = Date.now() - start;
+
+        const mem = process.memoryUsage();
 
         return res.status(200).json({
             success: true,
             message: "SeeFixit is healthy",
             data: {
                 status: "ok",
-                database: "connected"
+                database: "connected",
+                subsystems: {
+                    database: {
+                        status: "UP",
+                        latencyMs: dbLatencyMs,
+                        poolTotal: pool.totalCount || 0,
+                        poolIdle: pool.idleCount || 0
+                    },
+                    memory: {
+                        status: "UP",
+                        heapUsedMB: Number((mem.heapUsed / 1024 / 1024).toFixed(2)),
+                        heapTotalMB: Number((mem.heapTotal / 1024 / 1024).toFixed(2))
+                    }
+                },
+                uptimeSeconds: Math.floor(process.uptime()),
+                timestamp: new Date().toISOString()
             }
         });
     } catch (error) {

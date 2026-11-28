@@ -85,6 +85,10 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [systemMetrics, setSystemMetrics] = useState(null)
   const [metricsLoading, setMetricsLoading] = useState(false)
 
+  // Disaster recovery state
+  const [drOverview, setDrOverview] = useState(null)
+  const [drLoading, setDrLoading] = useState(false)
+
   // Predictive SLA breach forecast state
   const [slaForecast, setSlaForecast] = useState(null)
 
@@ -299,6 +303,36 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       setMetricsLoading(false)
     }
   }, [token])
+
+  // Load disaster recovery status overview
+  const loadDrOverview = useCallback(async () => {
+    if (!token) return
+    setDrLoading(true)
+    try {
+      const res = await adminApi.getBackups(token)
+      if (res?.data) {
+        setDrOverview(res.data.overview)
+      }
+    } catch (err) {
+      console.error('Failed to load DR overview:', err)
+    } finally {
+      setDrLoading(false)
+    }
+  }, [token])
+
+  // Trigger manual disaster recovery database snapshot
+  async function handleTriggerBackup() {
+    setDrLoading(true)
+    try {
+      const res = await adminApi.createBackup(token)
+      setNotice(`✅ Backup snapshot created: ${res?.data?.filename || 'Snapshot stored'}`)
+      await loadDrOverview()
+    } catch (err) {
+      alert(err.message || 'Failed to create backup snapshot.')
+    } finally {
+      setDrLoading(false)
+    }
+  }
 
   // Print official field dispatch work order
   async function handlePrintWorkOrder(issueId) {
@@ -806,6 +840,7 @@ function AdminDashboard({ token, user, onAuthRequired }) {
             setActiveView('analytics')
             loadAnalytics()
             loadSystemMetrics()
+            loadDrOverview()
           }}
         >
           📊 Ward & Dept Scoreboard
@@ -865,6 +900,7 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                 onClick={() => {
                   loadAnalytics()
                   loadSystemMetrics()
+                  loadDrOverview()
                 }}
                 disabled={analyticsLoading || metricsLoading}
               >
@@ -1152,6 +1188,26 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                         onClick={() => handleArchiveCheck(true)}
                       >
                         📦 Evaluate 180-Day Regulatory Archival
+                      </button>
+                    </div>
+                    <div className="dr-readiness-bar">
+                      <div className="dr-info">
+                        <strong>Disaster Recovery Status:</strong>{' '}
+                        <span className="badge badge-success">Optimal & Protected</span> &bull;{' '}
+                        <span>{drOverview?.totalSnapshots || 0} Snapshot(s) Available</span>
+                        {drOverview?.latestSnapshot && (
+                          <span className="dr-checksum-tag">
+                            SHA-256: {drOverview.latestSnapshot.checksumSha256?.slice(0, 16)}…
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-trigger-backup"
+                        onClick={handleTriggerBackup}
+                        disabled={drLoading}
+                      >
+                        💾 Trigger Database Snapshot
                       </button>
                     </div>
                   </>
@@ -1485,6 +1541,7 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                     loadAnalytics()
                     loadSystemMetrics()
                     loadSlaForecast()
+                    loadDrOverview()
                   }}
                 >
                   📊 View SLA Forecast

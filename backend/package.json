@@ -7,6 +7,7 @@
     "test": "node --test",
     "migrate": "node scripts/migrate.js",
     "seed:pilot": "node scripts/seed_pilot_ward.js",
+    "backup:db": "node scripts/backup_db.js",
     "start": "node server.js"
   },
   "keywords": [],

@@ -83,6 +83,13 @@ const {
 } = require("../services/smsService");
 
 const {
+    createBackupSnapshot,
+    listBackupSnapshots,
+    verifySnapshotIntegrity,
+    getDisasterRecoveryOverview
+} = require("../services/backupService");
+
+const {
     getWardIssues
 } = require("../services/wardService");
 
@@ -1942,6 +1949,58 @@ router.post(
                 });
             }
             return sendSuccess(res, 200, "Gateway notification dispatched", record);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// DISASTER RECOVERY & IMMUTABLE BACKUP SNAPSHOTS
+// ======================================================
+
+router.get(
+    "/admin/system/backups",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const overview = getDisasterRecoveryOverview();
+            const snapshots = listBackupSnapshots();
+            return sendSuccess(res, 200, "Disaster recovery backups retrieved", {
+                overview,
+                snapshots
+            });
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/system/backups",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const snapshot = await createBackupSnapshot({
+                performedByUserId: req.user.userId
+            });
+            return sendSuccess(res, 201, "Municipal database snapshot created", snapshot);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.get(
+    "/admin/system/backups/:filename/verify",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const verification = verifySnapshotIntegrity(req.params.filename);
+            return sendSuccess(res, 200, "Snapshot integrity verification completed", verification);
         } catch (err) {
             next(err);
         }

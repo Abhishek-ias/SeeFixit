@@ -1863,6 +1863,58 @@
   background: #1e293b;
 }
 
+.dr-readiness-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.85rem 1.25rem;
+  margin-top: 0.75rem;
+}
+
+.dr-info {
+  font-size: 0.82rem;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.dr-checksum-tag {
+  font-family: monospace;
+  font-size: 0.78rem;
+  background: #e2e8f0;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  color: #1e293b;
+}
+
+.btn-trigger-backup {
+  background: #0284c7;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-trigger-backup:hover {
+  background: #0369a1;
+}
+
+.btn-trigger-backup:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* ── Proactive SLA Forecast Alert Banner ── */
 .sla-forecast-banner {
   display: flex;
