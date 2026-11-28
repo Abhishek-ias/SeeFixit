@@ -159,6 +159,14 @@ const { isConfigured: cloudinaryConfigured } = require("../config/cloudinary");
 
 const AppError = require("../utils/AppError");
 
+const {
+    saveSubscription,
+    deactivateSubscription,
+    getUserSubscriptions,
+    broadcastAdvisoryPush,
+    notifyIssueStatusChange,
+} = require("../services/pushService");
+
 
 // ======================================================
 // REPORTS
@@ -255,9 +263,12 @@ router.post(
             });
 
             if (error) {
-                return next(
-                    new AppError(error.details[0].message, 400)
-                );
+                return res.status(400).json({
+                    success: false,
+                    error: "Validation failed",
+                    message: error.details[0].message,
+                    details: error.details.map((d) => d.message)
+                });
             }
 
             // Process and upload image if provided
@@ -2386,6 +2397,105 @@ router.post(
         }
     }
 );
+
+// ======================================================
+// WEB PUSH NOTIFICATIONS (PWA)
+// ======================================================
+
+// POST /api/push/subscribe – Save a browser Push subscription (authenticated citizen or admin)
+router.post(
+    "/push/subscribe",
+    authenticateToken,
+    async (req, res, next) => {
+        try {
+            const { endpoint, keys } = req.body;
+            if (!endpoint || !keys?.p256dh || !keys?.auth) {
+                return sendError(res, 400, "Invalid push subscription payload: endpoint and keys required.");
+            }
+            const record = await saveSubscription(req.user.userId, { endpoint, keys });
+            return sendSuccess(res, 200, "Push subscription saved successfully", record);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// DELETE /api/push/subscribe – Remove a browser Push subscription
+router.delete(
+    "/push/subscribe",
+    authenticateToken,
+    async (req, res, next) => {
+        try {
+            const { endpoint } = req.body;
+            if (!endpoint) {
+                return sendError(res, 400, "endpoint is required to unsubscribe.");
+            }
+            await deactivateSubscription(req.user.userId, endpoint);
+            return sendSuccess(res, 200, "Push subscription deactivated.");
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// GET /api/push/subscriptions – List current user's active push subscriptions
+router.get(
+    "/push/subscriptions",
+    authenticateToken,
+    async (req, res, next) => {
+        try {
+            const subs = await getUserSubscriptions(req.user.userId);
+            return sendSuccess(res, 200, "Active push subscriptions retrieved", { subscriptions: subs, count: subs.length });
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// POST /api/admin/push/broadcast – Broadcast advisory push to all active subscribers (ADMIN only)
+router.post(
+    "/admin/push/broadcast",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const { title, description, severity } = req.body;
+            if (!title || !description) {
+                return sendError(res, 400, "title and description are required for broadcast.");
+            }
+            const result = await broadcastAdvisoryPush({ title, description, severity: severity || "INFORMATIONAL" });
+            return sendSuccess(res, 200, "Advisory push broadcast initiated", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// POST /api/admin/push/notify/:userId – Send a targeted issue update push to a specific user (ADMIN)
+router.post(
+    "/admin/push/notify/:userId",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const targetUserId = Number(req.params.userId);
+            const { issueId, title, status, departmentName } = req.body;
+            if (!issueId || !title || !status) {
+                return sendError(res, 400, "issueId, title, and status are required.");
+            }
+            await notifyIssueStatusChange(targetUserId, { issueId, title, status, departmentName });
+            return sendSuccess(res, 200, `Issue status push notification dispatched to user #${targetUserId}`);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// GET /api/push/vapid-public-key – Returns the server VAPID public key for client subscription
+router.get("/push/vapid-public-key", (req, res) => {
+    const key = process.env.VAPID_PUBLIC_KEY || "";
+    return sendSuccess(res, 200, "VAPID public key", { vapidPublicKey: key });
+});
 
 // ======================================================
 // EXPORT

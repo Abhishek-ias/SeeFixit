@@ -17,6 +17,7 @@ import MapView from './pages/MapView'
 import PublicTracker from './pages/PublicTracker'
 import NotificationBell from './components/NotificationBell'
 import AdvisoryBanner from './components/AdvisoryBanner'
+import PwaBanner from './components/PwaBanner'
 
 import { authApi } from './services/api'
 import { LOCALES } from './i18n/locales'
@@ -127,6 +128,7 @@ function AppInner() {
 
   return (
     <div className="app">
+      <PwaBanner session={session} />
       {/* ── Navbar ── */}
       <header className="navbar">
         <Link className="brand" to="/">

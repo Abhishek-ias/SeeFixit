@@ -1,6 +1,7 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { reportApi, aiApi, categoryApi, wardApi } from '../services/api'
+import { enqueueOfflineReport, fileToBase64 } from '../services/offlineQueue'
 import './ReportForm.css'
 
 const DEFAULT_CATEGORIES = [
@@ -378,6 +379,51 @@ function ReportForm({ token, onClose, onReportCreated }) {
 
       onReportCreated(report)
     } catch (error) {
+      // Offline fallback: check if offline or network failure occurred
+      const isNetworkError =
+        !navigator.onLine ||
+        error.message?.includes('Failed to fetch') ||
+        error.message?.includes('NetworkError') ||
+        error.message?.includes('Load failed')
+
+      if (isNetworkError) {
+        try {
+          let imageBase64 = null
+          let imageMimeType = null
+          let imageFilename = null
+
+          if (imageFile) {
+            imageBase64 = await fileToBase64(imageFile)
+            imageMimeType = imageFile.type
+            imageFilename = imageFile.name
+          }
+
+          await enqueueOfflineReport({
+            title: formData.title.trim(),
+            description: formData.description.trim(),
+            category: formData.category,
+            latitude,
+            longitude,
+            token,
+            imageBase64,
+            imageMimeType,
+            imageFilename,
+          })
+
+          onReportCreated({
+            id: 'offline-' + Date.now(),
+            title: formData.title.trim(),
+            status: 'OPEN',
+            category: formData.category,
+            isOfflineQueued: true,
+          })
+          return
+        } catch (queueErr) {
+          setSubmitError('Offline save failed: ' + (queueErr.message || 'unknown error'))
+          return
+        }
+      }
+
       setSubmitError(error.message || 'Unable to submit your report. Please try again.')
     } finally {
       setSubmitting(false)

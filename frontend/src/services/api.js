@@ -573,6 +573,9 @@ export const publicApi = {
     ).toString();
     return apiRequest(`/public/gis/cross-agency-clusters${query ? `?${query}` : ''}`);
   },
+
+  getVapidPublicKey: () =>
+    apiRequest('/push/vapid-public-key'),
 };
 
 /**
@@ -597,5 +600,26 @@ export const wardApi = {
     return apiRequest(`/wards/${wardId}/issues${query ? `?${query}` : ''}`);
   },
 };
+
+/**
+ * Web Push Notification Subscriptions & Municipal Broadcasts (Day 107).
+ */
+export const pushApi = {
+  subscribe: (sub, token) =>
+    apiRequest('/push/subscribe', { method: 'POST', body: sub, token }),
+
+  unsubscribe: (endpoint, token) =>
+    apiRequest('/push/subscribe', { method: 'DELETE', body: { endpoint }, token }),
+
+  getSubscriptions: (token) =>
+    apiRequest('/push/subscriptions', { token }),
+
+  broadcast: (data, token) =>
+    apiRequest('/admin/push/broadcast', { method: 'POST', body: data, token }),
+
+  notifyUser: (userId, data, token) =>
+    apiRequest(`/admin/push/notify/${userId}`, { method: 'POST', body: data, token }),
+};
+
 
 
