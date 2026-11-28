@@ -252,6 +252,28 @@ export const adminApi = {
 
   getEscalations: (token) =>
     apiRequest('/admin/sla/escalations', { token }),
+
+  getWebhooks: (token) =>
+    apiRequest('/admin/webhooks', { token }),
+
+  registerWebhook: (webhookData, token) =>
+    apiRequest('/admin/webhooks', {
+      method: 'POST',
+      body: webhookData,
+      token,
+    }),
+
+  deleteWebhook: (id, token) =>
+    apiRequest(`/admin/webhooks/${id}`, {
+      method: 'DELETE',
+      token,
+    }),
+
+  testWebhook: (id, token) =>
+    apiRequest(`/admin/webhooks/${id}/test`, {
+      method: 'POST',
+      token,
+    }),
 };
 
 /**
@@ -262,6 +284,12 @@ export const aiApi = {
     apiRequest('/ai/analyze', {
       method: 'POST',
       body: { title, description },
+    }),
+
+  precheck: ({ title, description, latitude, longitude }) =>
+    apiRequest('/reports/ai-precheck', {
+      method: 'POST',
+      body: { title, description, latitude, longitude },
     }),
 
   submitFeedback: (issueId, feedbackData, token) =>

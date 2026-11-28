@@ -402,3 +402,31 @@
 .ai-apply-btn:hover {
   background: #4f46e5;
 }
+
+.ai-zone-pill {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ai-hotspot-pill {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fed7aa;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ai-suggested-action-text {
+  margin: 0.25rem 0 0.15rem;
+  font-size: 0.78rem;
+  color: #4b5563;
+  line-height: 1.35;
+  font-style: italic;
+}

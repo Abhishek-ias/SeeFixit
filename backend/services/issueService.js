@@ -1,7 +1,8 @@
 const pool = require("../db/database");
 const AppError = require("../utils/AppError");
 const { isPostgisAvailable, haversineDistance } = require("../utils/gis");
-const { assessReport, getIssueAiAssessment, verifyResolutionEvidence } = require("./aiService");
+const { assessReport, getIssueAiAssessment, verifyResolutionEvidence, generateIncidentBriefing } = require("./aiService");
+const { dispatchWebhookEvent } = require("./webhookService");
 const { notifyIssueCitizens, notifyAssignedOfficer } = require("./notificationService");
 const { sendReportConfirmationEmail } = require("./mailService");
 const { findWardByCoordinates, getAllWards, getWardAnalytics } = require("./wardService");
@@ -273,6 +274,16 @@ async function updateIssueStatus(issueId, status, userId, note = null) {
             status,
             note
         }).catch(() => {});
+
+        // Dispatch outbound webhook if issue is resolved
+        if (status === "RESOLVED") {
+            dispatchWebhookEvent("ISSUE_RESOLVED", {
+                civicIssueId: issueId,
+                status,
+                resolvedAt: updatedIssue.resolved_at || new Date().toISOString(),
+                note
+            }).catch(() => {});
+        }
 
         // ------------------------------------------
         // Return result
@@ -840,6 +851,17 @@ async function createReport(
             console.error("AI assessment background job error:", err.message);
         });
 
+        // Dispatch outbound municipal webhook for newly registered civic grievance
+        dispatchWebhookEvent("ISSUE_CREATED", {
+            civicIssueId,
+            reportId: reportResult.rows[0].id,
+            title,
+            category,
+            latitude: Number(latitude),
+            longitude: Number(longitude),
+            wardId: reportWardId
+        }).catch(() => {});
+
         // Dispatch Citizen Grievance Confirmation Email asynchronously
         pool.query("SELECT email, name FROM users WHERE id = $1", [userId])
             .then((uRes) => {
@@ -1056,6 +1078,12 @@ async function getIssueDetails(issueId) {
     `;
     const verificationResult = await pool.query(verificationQuery, [issueId]).catch(() => ({ rows: [] }));
 
+    const executiveBriefing = generateIncidentBriefing(
+        issueResult.rows[0],
+        reportsResult.rows,
+        aiAssessment
+    );
+
     return {
         issue: issueResult.rows[0],
         reports: reportsResult.rows,
@@ -1064,7 +1092,8 @@ async function getIssueDetails(issueId) {
         assignments: assignmentsResult.rows,
         auditLogs: auditResult.rows,
         aiAssessment,
-        resolutionVerification: verificationResult.rows[0] || null
+        resolutionVerification: verificationResult.rows[0] || null,
+        executiveBriefing
     };
 
 }
@@ -2205,5 +2234,6 @@ module.exports = {
     getAllWards,
     getWardAnalytics,
     toggleIssueUpvote,
-    getIssueUpvoteStatus
+    getIssueUpvoteStatus,
+    generateIncidentBriefing
 };

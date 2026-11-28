@@ -436,11 +436,59 @@ async function verifyResolutionEvidence(civicIssueId, evidenceId, resolutionDesc
     return result.rows[0];
 }
 
+/**
+ * Generates an automated structured executive incident briefing for authority operations.
+ */
+function generateIncidentBriefing(issue, reports = [], aiAssessment = null) {
+    if (!issue) return null;
+
+    const reportCount = reports?.length || 1;
+    const upvotes = Number(issue.upvote_count) || 0;
+    const totalAffectedCitizens = reportCount + upvotes;
+    const category = issue.category || "CIVIC";
+    const ward = issue.ward_name || "Municipal Jurisdiction";
+    const status = issue.status || "OPEN";
+    const priority = Number(issue.priority_score) || 50;
+
+    let headline = `[${status}] ${category} Issue in ${ward} (Priority: ${priority}/100)`;
+    if (aiAssessment?.safety_hazard_detected) {
+        headline = `🚨 [CRITICAL HAZARD] ` + headline;
+    }
+
+    let riskAnalysis = "";
+    if (aiAssessment?.safety_hazard_detected) {
+        riskAnalysis = `Elevated safety hazard detected: ${aiAssessment.hazard_type || 'Potential Public Danger'}. Immediate threat to public safety and infrastructure integrity.`;
+    } else if (priority >= 70) {
+        riskAnalysis = `High priority municipal operational bottleneck. Significant community friction observed.`;
+    } else {
+        riskAnalysis = `Standard priority civic maintenance requirement with moderate localized disruption.`;
+    }
+
+    const descriptions = reports
+        .map(r => r.description)
+        .filter(Boolean)
+        .slice(0, 3)
+        .map(d => `"${d.trim()}"`);
+
+    const protocol = aiAssessment?.suggested_action ||
+        `Dispatch ${issue.department_name || category} field unit to evaluate physical site, verify integrity, and execute remediation within SLA standard.`;
+
+    return {
+        headline,
+        summary: `Issue #${issue.id} comprises ${reportCount} verified citizen report(s) and has been corroborated by ${upvotes} neighborhood resident(s) (${totalAffectedCitizens} total affected stakeholders).`,
+        riskAnalysis,
+        communityExcerpts: descriptions,
+        recommendedProtocol: protocol,
+        generatedAt: new Date().toISOString()
+    };
+}
+
 module.exports = {
     analyzeText,
     assessReport,
     getIssueAiAssessment,
     recordAiFeedback,
     verifyResolutionEvidence,
+    generateIncidentBriefing,
     SENSITIVE_ZONE_RULES
 };

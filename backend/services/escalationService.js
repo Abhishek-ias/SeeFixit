@@ -2,6 +2,7 @@ const pool = require("../db/database");
 const logger = require("../utils/logger");
 const { createNotification } = require("./notificationService");
 const { sendEscalationAlertEmail } = require("./mailService");
+const { dispatchWebhookEvent } = require("./webhookService");
 
 /**
  * Defensive schema guard ensuring SLA escalation columns exist.
@@ -108,6 +109,16 @@ async function runSlaEscalationScan() {
             ]);
 
             await client.query("COMMIT");
+
+            // Dispatch outbound webhook for SLA breach
+            dispatchWebhookEvent("ISSUE_ESCALATED", {
+                civicIssueId: item.id,
+                title: item.title,
+                department: item.department_name,
+                slaHours: item.sla_hours,
+                overdueHours,
+                escalationLevel
+            }).catch(() => {});
 
             escalated.push({
                 id: item.id,

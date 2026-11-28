@@ -143,7 +143,12 @@ function ReportForm({ token, onClose, onReportCreated }) {
     setErrors((cur) => ({ ...cur, [field]: validateField(field, formData[field]) }))
 
     if ((field === 'title' || field === 'description') && formData.title.trim().length >= 4) {
-      aiApi.analyze(formData.title, formData.description)
+      aiApi.precheck({
+        title: formData.title,
+        description: formData.description,
+        latitude: location.latitude,
+        longitude: location.longitude
+      })
         .then((res) => {
           if (res?.data) setAiSuggestion(res.data)
         })
@@ -458,7 +463,20 @@ function ReportForm({ token, onClose, onReportCreated }) {
                       ⚠️ {aiSuggestion.hazardType ? aiSuggestion.hazardType.replace(/_/g, ' ') : 'Hazard'} ({aiSuggestion.severity})
                     </span>
                   )}
+                  {aiSuggestion.sensitiveZoneDetected && (
+                    <span className="ai-zone-pill">
+                      🏛️ {aiSuggestion.sensitiveZoneType ? aiSuggestion.sensitiveZoneType.replace(/_/g, ' ') : 'Sensitive'} Zone
+                    </span>
+                  )}
+                  {aiSuggestion.isChronicHotspot && (
+                    <span className="ai-hotspot-pill">
+                      🔥 Chronic Hotspot ({aiSuggestion.recurrenceCount} nearby)
+                    </span>
+                  )}
                 </div>
+                {aiSuggestion.suggestedAction && (
+                  <p className="ai-suggested-action-text">{aiSuggestion.suggestedAction}</p>
+                )}
                 {formData.category !== aiSuggestion.predictedCategory && (
                   <button
                     type="button"

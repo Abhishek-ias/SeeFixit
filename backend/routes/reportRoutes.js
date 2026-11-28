@@ -46,8 +46,16 @@ const {
     getAllWards,
     getWardAnalytics,
     toggleIssueUpvote,
-    getIssueUpvoteStatus
+    getIssueUpvoteStatus,
+    findWardByCoordinates
 } = require("../services/issueService");
+
+const {
+    registerWebhook,
+    listWebhooks,
+    deleteWebhook,
+    dispatchWebhookEvent
+} = require("../services/webhookService");
 
 const {
     getWardIssues
@@ -496,6 +504,56 @@ router.post(
 
         }
 
+    }
+);
+
+// ======================================================
+// POST /api/reports/ai-precheck
+// Real-time AI Triage Pre-check for Citizens
+// PUBLIC or AUTHENTICATED
+// ======================================================
+
+router.post(
+    "/reports/ai-precheck",
+    async (req, res, next) => {
+        try {
+            const { title = "", description = "", latitude, longitude } = req.body;
+
+            let recurrenceCount = 0;
+            if (latitude && longitude && !isNaN(Number(latitude)) && !isNaN(Number(longitude))) {
+                try {
+                    const { checkLocationRecurrence } = require("../services/gisService");
+                    const recurrence = await checkLocationRecurrence({
+                        latitude: Number(latitude),
+                        longitude: Number(longitude),
+                        radiusMeters: 200,
+                        days: 60
+                    });
+                    recurrenceCount = recurrence.recurrenceCount;
+                } catch {
+                    recurrenceCount = 0;
+                }
+            }
+
+            const analysis = analyzeText(title, description, { recurrenceCount });
+
+            let detectedWard = null;
+            if (latitude && longitude && !isNaN(Number(latitude)) && !isNaN(Number(longitude))) {
+                detectedWard = await findWardByCoordinates(Number(latitude), Number(longitude)).catch(() => null);
+            }
+
+            return sendSuccess(
+                res,
+                200,
+                "AI triage assessment generated",
+                {
+                    ...analysis,
+                    detectedWard
+                }
+            );
+        } catch (error) {
+            next(error);
+        }
     }
 );
 
@@ -1533,6 +1591,71 @@ router.get(
             res.setHeader("Content-Type", "text/csv");
             res.setHeader("Content-Disposition", 'attachment; filename="seefixit_issues_export.csv"');
             return res.status(200).send(csvData);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// MUNICIPAL OUTBOUND WEBHOOKS
+// ======================================================
+
+router.get(
+    "/admin/webhooks",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const webhooks = await listWebhooks();
+            return sendSuccess(res, 200, "Municipal webhooks retrieved", webhooks);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/webhooks",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const { name, targetUrl, secretKey, events } = req.body;
+            const webhook = await registerWebhook({ name, targetUrl, secretKey, events });
+            return sendSuccess(res, 201, "Municipal webhook registered successfully", webhook);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.delete(
+    "/admin/webhooks/:id",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const deleted = await deleteWebhook(req.params.id);
+            return sendSuccess(res, 200, "Municipal webhook removed", deleted);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/webhooks/:id/test",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const dispatchResult = await dispatchWebhookEvent("TEST_PING", {
+                message: "SeeFixit Municipal Dispatch ping test",
+                webhookId: Number(req.params.id),
+                timestamp: new Date().toISOString()
+            });
+            return sendSuccess(res, 200, "Webhook test dispatch initiated", dispatchResult);
         } catch (err) {
             next(err);
         }

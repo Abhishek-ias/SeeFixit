@@ -81,6 +81,13 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [analyticsData, setAnalyticsData] = useState(null)
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
 
+  // Webhooks management state
+  const [webhooks, setWebhooks] = useState([])
+  const [webhooksLoading, setWebhooksLoading] = useState(false)
+  const [newWebhookName, setNewWebhookName] = useState('')
+  const [newWebhookUrl, setNewWebhookUrl] = useState('')
+  const [webhookSubmitting, setWebhookSubmitting] = useState(false)
+
   // Selected issue for triage / detail modal
   const [selectedIssueId, setSelectedIssueId] = useState(null)
   const [issueDetails, setIssueDetails] = useState(null)
@@ -228,6 +235,61 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       setAnalyticsLoading(false)
     }
   }, [token])
+
+  // Load municipal webhooks
+  const loadWebhooks = useCallback(async () => {
+    if (!token) return
+    setWebhooksLoading(true)
+    try {
+      const res = await adminApi.getWebhooks(token)
+      if (res?.data) setWebhooks(res.data)
+    } catch (err) {
+      setError(err.message || 'Failed to load webhooks.')
+    } finally {
+      setWebhooksLoading(false)
+    }
+  }, [token])
+
+  async function handleRegisterWebhook(e) {
+    e.preventDefault()
+    if (!newWebhookName.trim() || !newWebhookUrl.trim()) return
+    setWebhookSubmitting(true)
+    try {
+      await adminApi.registerWebhook({
+        name: newWebhookName.trim(),
+        targetUrl: newWebhookUrl.trim(),
+      }, token)
+      setNewWebhookName('')
+      setNewWebhookUrl('')
+      setNotice('Municipal webhook registered successfully.')
+      await loadWebhooks()
+    } catch (err) {
+      alert(err.message || 'Failed to register webhook.')
+    } finally {
+      setWebhookSubmitting(false)
+    }
+  }
+
+  async function handleDeleteWebhook(id) {
+    if (!window.confirm('Are you sure you want to delete this municipal webhook?')) return
+    try {
+      await adminApi.deleteWebhook(id, token)
+      setNotice('Webhook deleted.')
+      await loadWebhooks()
+    } catch (err) {
+      alert(err.message || 'Failed to delete webhook.')
+    }
+  }
+
+  async function handleTestWebhook(id) {
+    try {
+      await adminApi.testWebhook(id, token)
+      setNotice('Test ping dispatched. Check recipient server logs.')
+      await loadWebhooks()
+    } catch (err) {
+      alert(err.message || 'Failed to dispatch test ping.')
+    }
+  }
 
   // Load selected issue detail for modal
   const loadIssueDetails = useCallback(async (id) => {
@@ -577,6 +639,16 @@ function AdminDashboard({ token, user, onAuthRequired }) {
         >
           📊 Ward & Dept Scoreboard
         </button>
+        <button
+          type="button"
+          className={`scope-tab scope-tab-webhooks ${activeView === 'webhooks' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveView('webhooks')
+            loadWebhooks()
+          }}
+        >
+          🔌 Outbound Webhooks
+        </button>
       </div>
 
       {activeView === 'analytics' ? (
@@ -788,6 +860,120 @@ function AdminDashboard({ token, user, onAuthRequired }) {
           ) : (
             <p className="admin-empty">No municipal analytics data available.</p>
           )}
+        </div>
+      ) : activeView === 'webhooks' ? (
+        <div className="webhooks-view-container">
+          <div className="analytics-header-actions">
+            <div>
+              <h3>🔌 Municipal Outbound Webhook Integration Hub</h3>
+              <p>Real-time event broadcasting to third-party city dashboards, SCADA monitoring, and emergency response teams.</p>
+            </div>
+            <button
+              type="button"
+              className="refresh-analytics-btn"
+              onClick={loadWebhooks}
+              disabled={webhooksLoading}
+            >
+              {webhooksLoading ? 'Refreshing…' : '🔄 Refresh Webhooks'}
+            </button>
+          </div>
+
+          {/* Webhook Registration Form */}
+          <div className="webhook-register-card">
+            <h4>➕ Register New Outbound Integration Endpoint</h4>
+            <p>Subscribed to: <code>ISSUE_CREATED</code>, <code>ISSUE_ESCALATED</code>, <code>ISSUE_RESOLVED</code> with HMAC-SHA256 signature.</p>
+            <form onSubmit={handleRegisterWebhook} className="webhook-form-inline">
+              <div className="webhook-form-field">
+                <label htmlFor="webhook-name">Integration Name</label>
+                <input
+                  id="webhook-name"
+                  type="text"
+                  placeholder="e.g., PWD Central Dispatcher"
+                  value={newWebhookName}
+                  onChange={(e) => setNewWebhookName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="webhook-form-field">
+                <label htmlFor="webhook-url">Target Endpoint URL (HTTPS)</label>
+                <input
+                  id="webhook-url"
+                  type="url"
+                  placeholder="https://api.pwd.gov.in/webhooks/seefixit"
+                  value={newWebhookUrl}
+                  onChange={(e) => setNewWebhookUrl(e.target.value)}
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                className="webhook-submit-btn"
+                disabled={webhookSubmitting}
+              >
+                {webhookSubmitting ? 'Registering…' : '➕ Register Webhook'}
+              </button>
+            </form>
+          </div>
+
+          {/* Webhooks List Table */}
+          <div className="webhooks-table-container">
+            <h4>📡 Registered Integration Endpoints ({webhooks.length})</h4>
+            {webhooks.length === 0 ? (
+              <p className="admin-empty">No municipal webhooks registered yet. Add an endpoint above to begin broadcasting live events.</p>
+            ) : (
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Integration Name</th>
+                    <th>Target URL</th>
+                    <th>Subscribed Events</th>
+                    <th>Deliveries</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {webhooks.map((wh) => (
+                    <tr key={wh.id}>
+                      <td><strong>{wh.name}</strong></td>
+                      <td><code>{wh.target_url}</code></td>
+                      <td>
+                        <span className="badge badge-info">
+                          {Array.isArray(wh.events) ? wh.events.join(', ') : 'All Events'}
+                        </span>
+                      </td>
+                      <td>
+                        <span>{wh.successful_deliveries || 0} / {wh.total_deliveries || 0} ok</span>
+                      </td>
+                      <td>
+                        <span className="badge badge-success">Active</span>
+                      </td>
+                      <td>
+                        <div className="webhook-action-btn-group">
+                          <button
+                            type="button"
+                            className="webhook-test-btn"
+                            onClick={() => handleTestWebhook(wh.id)}
+                            title="Send live HMAC-signed test event"
+                          >
+                            ⚡ Test Ping
+                          </button>
+                          <button
+                            type="button"
+                            className="webhook-delete-btn"
+                            onClick={() => handleDeleteWebhook(wh.id)}
+                            title="Remove integration"
+                          >
+                            🗑️ Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       ) : (
         <>
@@ -1150,6 +1336,37 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                       </span>
                     </div>
                     <p className="verif-notes">"{issueDetails.resolutionVerification.verification_notes}"</p>
+                  </div>
+                )}
+
+                {/* AI Incident Executive Briefing */}
+                {issueDetails.executiveBriefing && (
+                  <div className="modal-executive-briefing-card">
+                    <div className="briefing-card-header">
+                      <div className="briefing-title-group">
+                        <span>📋</span>
+                        <h4>Incident Executive Briefing</h4>
+                      </div>
+                      <button
+                        type="button"
+                        className="copy-briefing-btn"
+                        onClick={() => {
+                          const text = `${issueDetails.executiveBriefing.headline}\n${issueDetails.executiveBriefing.summary}\nRisk: ${issueDetails.executiveBriefing.riskAnalysis}\nProtocol: ${issueDetails.executiveBriefing.recommendedProtocol}`;
+                          navigator.clipboard?.writeText(text);
+                          alert('Executive Briefing copied to clipboard for dispatch!');
+                        }}
+                      >
+                        📋 Copy for Radio / Dispatch
+                      </button>
+                    </div>
+                    <p className="briefing-headline">{issueDetails.executiveBriefing.headline}</p>
+                    <p className="briefing-summary">{issueDetails.executiveBriefing.summary}</p>
+                    <div className="briefing-risk-row">
+                      <strong>Risk Assessment:</strong> <span>{issueDetails.executiveBriefing.riskAnalysis}</span>
+                    </div>
+                    <div className="briefing-protocol-row">
+                      <strong>Action Protocol:</strong> <span>{issueDetails.executiveBriefing.recommendedProtocol}</span>
+                    </div>
                   </div>
                 )}
 
