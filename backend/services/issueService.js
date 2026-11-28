@@ -1084,6 +1084,8 @@ async function getIssueDetails(issueId) {
         aiAssessment
     );
 
+    const comments = await getIssueComments(issueId).catch(() => []);
+
     return {
         issue: issueResult.rows[0],
         reports: reportsResult.rows,
@@ -1093,7 +1095,8 @@ async function getIssueDetails(issueId) {
         auditLogs: auditResult.rows,
         aiAssessment,
         resolutionVerification: verificationResult.rows[0] || null,
-        executiveBriefing
+        executiveBriefing,
+        comments
     };
 
 }
@@ -2205,6 +2208,90 @@ async function getIssueUpvoteStatus(userId, issueId) {
     };
 }
 
+/**
+ * Adds a new comment or progress note to a civic issue.
+ */
+async function addIssueComment(civicIssueId, userId, userRole, commentText) {
+    if (!commentText || typeof commentText !== "string" || commentText.trim().length < 2) {
+        throw new AppError("Comment must contain at least 2 characters", 400);
+    }
+    if (commentText.trim().length > 1500) {
+        throw new AppError("Comment cannot exceed 1500 characters", 400);
+    }
+
+    const issueCheck = await pool.query(
+        "SELECT id, title FROM civic_issues WHERE id = $1;",
+        [civicIssueId]
+    );
+    if (issueCheck.rows.length === 0) {
+        throw new AppError("Civic issue not found", 404);
+    }
+
+    const isOfficial = userRole === "ADMIN";
+
+    const insertQuery = `
+        INSERT INTO issue_comments (
+            civic_issue_id,
+            user_id,
+            comment,
+            is_official_response
+        )
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, civic_issue_id, user_id, comment, is_official_response, created_at;
+    `;
+    const res = await pool.query(insertQuery, [
+        civicIssueId,
+        userId,
+        commentText.trim(),
+        isOfficial
+    ]);
+
+    const userRes = await pool.query("SELECT name, email, role FROM users WHERE id = $1;", [userId]);
+    const author = userRes.rows[0];
+
+    // Asynchronously notify stakeholders about the new update
+    (async () => {
+        try {
+            const { notifyIssueCitizens } = require("./notificationService");
+            await notifyIssueCitizens({
+                civicIssueId,
+                title: isOfficial ? `🏛️ Official Update on Issue #${civicIssueId}` : `💬 New Comment on Issue #${civicIssueId}`,
+                message: `${author?.name || "A user"}: "${commentText.trim().slice(0, 100)}${commentText.length > 100 ? "…" : ""}"`,
+                type: "STATUS_CHANGE"
+            });
+        } catch {}
+    })().catch(() => {});
+
+    return {
+        ...res.rows[0],
+        author_name: author?.name || "Community Member",
+        author_role: author?.role || "CITIZEN"
+    };
+}
+
+/**
+ * Retrieves all comments on a civic issue in chronological order.
+ */
+async function getIssueComments(civicIssueId) {
+    const query = `
+        SELECT
+            ic.id,
+            ic.civic_issue_id,
+            ic.user_id,
+            ic.comment,
+            ic.is_official_response,
+            ic.created_at,
+            u.name AS author_name,
+            u.role AS author_role
+        FROM issue_comments ic
+        JOIN users u ON ic.user_id = u.id
+        WHERE ic.civic_issue_id = $1
+        ORDER BY ic.created_at ASC;
+    `;
+    const res = await pool.query(query, [civicIssueId]);
+    return res.rows;
+}
+
 module.exports = {
     updateIssueStatus,
     getIssueHistory,
@@ -2235,5 +2322,7 @@ module.exports = {
     getWardAnalytics,
     toggleIssueUpvote,
     getIssueUpvoteStatus,
-    generateIncidentBriefing
+    generateIncidentBriefing,
+    addIssueComment,
+    getIssueComments
 };

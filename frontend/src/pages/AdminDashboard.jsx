@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { issueApi, adminApi, aiApi, wardApi } from '../services/api'
+import { issueApi, adminApi, aiApi, wardApi, commentApi } from '../services/api'
 import './AdminDashboard.css'
 
 const STATUS_CONFIG = {
@@ -107,6 +107,10 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [evidenceImage, setEvidenceImage] = useState('')
   const [evidenceDesc, setEvidenceDesc] = useState('')
   const [evidenceSubmitting, setEvidenceSubmitting] = useState(false)
+
+  // Official comment response form in modal
+  const [adminComment, setAdminComment] = useState('')
+  const [commentSubmitting, setCommentSubmitting] = useState(false)
 
   // Verify authentication
   useEffect(() => {
@@ -411,6 +415,27 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       loadIssueDetails(selectedIssueId)
     } catch (err) {
       alert(err.message || 'Failed to submit feedback.')
+    }
+  }
+
+  // Handle Admin Official Comment Submission
+  async function handleAdminCommentSubmit(e) {
+    e.preventDefault()
+    if (!adminComment.trim() || !selectedIssueId) return
+
+    setCommentSubmitting(true)
+    try {
+      await commentApi.create(selectedIssueId, {
+        comment: adminComment.trim()
+      }, token)
+
+      setNotice(`Official update posted to Issue #${selectedIssueId}.`)
+      setAdminComment('')
+      await loadIssueDetails(selectedIssueId)
+    } catch (err) {
+      alert(err.message || 'Failed to post official response.')
+    } finally {
+      setCommentSubmitting(false)
     }
   }
 
@@ -1507,6 +1532,52 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                     </div>
                   </div>
                 )}
+
+                {/* Community Discussion & Official Response Stream */}
+                <div className="modal-section discussion-section">
+                  <h4>💬 Community Discussion & Official Updates ({issueDetails.comments?.length || 0})</h4>
+                  <div className="modal-comments-stream">
+                    {(!issueDetails.comments || issueDetails.comments.length === 0) ? (
+                      <p className="no-actions-note">No public comments or officer updates recorded yet.</p>
+                    ) : (
+                      issueDetails.comments.map((cm) => (
+                        <div key={cm.id} className={`modal-comment-item ${cm.is_official_response ? 'official' : ''}`}>
+                          <div className="modal-comment-header">
+                            <span className="modal-comment-author">
+                              {cm.is_official_response ? '🏛️ Official Response: ' : '👤 '}
+                              <strong>{cm.author_name}</strong> ({cm.author_role})
+                            </span>
+                            <span className="modal-comment-time">
+                              {new Date(cm.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                          <p className="modal-comment-body">{cm.comment}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Quick Official Response Form */}
+                  <form onSubmit={handleAdminCommentSubmit} className="admin-quick-comment-form">
+                    <label htmlFor="admin-official-comment">Post Official Field Update to Stakeholders</label>
+                    <textarea
+                      id="admin-official-comment"
+                      rows={2}
+                      placeholder="Add public progress update, contractor ETA, or clarification for citizens…"
+                      value={adminComment}
+                      onChange={(e) => setAdminComment(e.target.value)}
+                      maxLength={1500}
+                      required
+                    />
+                    <button
+                      type="submit"
+                      className="button-primary"
+                      disabled={commentSubmitting || !adminComment.trim()}
+                    >
+                      {commentSubmitting ? 'Posting…' : '📢 Post Official Response'}
+                    </button>
+                  </form>
+                </div>
 
                 {/* Status Timeline & Audit Trail */}
                 <div className="modal-section">

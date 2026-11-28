@@ -47,7 +47,9 @@ const {
     getWardAnalytics,
     toggleIssueUpvote,
     getIssueUpvoteStatus,
-    findWardByCoordinates
+    findWardByCoordinates,
+    addIssueComment,
+    getIssueComments
 } = require("../services/issueService");
 
 const {
@@ -1081,6 +1083,61 @@ router.get(
                 200,
                 "Upvote status retrieved",
                 result
+            );
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+// ======================================================
+// GET /api/issues/:id/comments
+// Retrieves community discussion notes and official responses
+// PUBLIC / AUTHENTICATED
+// ======================================================
+
+router.get(
+    "/issues/:id/comments",
+    validateId,
+    async (req, res, next) => {
+        try {
+            const comments = await getIssueComments(req.params.id);
+            return sendSuccess(
+                res,
+                200,
+                "Issue comments retrieved",
+                comments
+            );
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+// ======================================================
+// POST /api/issues/:id/comments
+// Post a community update or official progress response
+// AUTHENTICATED (CITIZEN or ADMIN)
+// ======================================================
+
+router.post(
+    "/issues/:id/comments",
+    authenticateToken,
+    validateId,
+    async (req, res, next) => {
+        try {
+            const { comment } = req.body;
+            const newComment = await addIssueComment(
+                req.params.id,
+                req.user.userId,
+                req.user.role,
+                comment
+            );
+            return sendSuccess(
+                res,
+                201,
+                "Comment posted successfully",
+                newComment
             );
         } catch (error) {
             next(error);

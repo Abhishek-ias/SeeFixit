@@ -18,6 +18,7 @@ import PublicTracker from './pages/PublicTracker'
 import NotificationBell from './components/NotificationBell'
 
 import { authApi } from './services/api'
+import { LOCALES } from './i18n/locales'
 import './App.css'
 
 const categories = [
@@ -44,6 +45,16 @@ function AppInner() {
   const [authLoading,  setAuthLoading]  = useState(true)
   const [notice,       setNotice]       = useState('')
   const [reportOpen,   setReportOpen]   = useState(false)
+
+  // Language state (en, hi, kn)
+  const [lang, setLang] = useState(() => localStorage.getItem('seefixit_lang') || 'en')
+
+  function handleLangChange(newLang) {
+    setLang(newLang)
+    localStorage.setItem('seefixit_lang', newLang)
+  }
+
+  const t = LOCALES[lang] || LOCALES.en
 
   // Auto-dismiss notice
   useEffect(() => {
@@ -124,25 +135,39 @@ function AppInner() {
 
         <nav className="nav-links">
           <Link to="/map" className="nav-dashboard-link">
-            Civic Map 🗺️
+            {t.nav.map} 🗺️
           </Link>
           <Link to="/track" className="nav-dashboard-link">
-            Track Issue 🔍
+            {t.nav.track} 🔍
           </Link>
           <a href="/#categories">Categories</a>
           <a href="/#how-it-works">How it works</a>
           <a href="/#about">About</a>
           {session && (
             <Link to="/my-reports" className="nav-dashboard-link">
-              My Reports
+              {t.nav.myReports}
             </Link>
           )}
           {session?.user?.role === 'ADMIN' && (
             <Link to="/admin" className="nav-admin-link">
-              Authority Portal 🏛️
+              {t.nav.admin} 🏛️
             </Link>
           )}
         </nav>
+
+        {/* Multilingual Selector */}
+        <div className="nav-lang-picker">
+          <select
+            value={lang}
+            onChange={(e) => handleLangChange(e.target.value)}
+            className="lang-select"
+            aria-label="Language selector"
+          >
+            <option value="en">English</option>
+            <option value="hi">हिंदी (Hindi)</option>
+            <option value="kn">ಕನ್ನಡ (Kannada)</option>
+          </select>
+        </div>
 
         {authLoading ? (
           <button className="nav-login" disabled>Checking session…</button>
@@ -150,10 +175,10 @@ function AppInner() {
           <div className="nav-user">
             <NotificationBell token={session.token} />
             <span className="nav-username">{session.user.name}</span>
-            <button className="nav-login" onClick={handleLogout}>Logout</button>
+            <button className="nav-login" onClick={handleLogout}>{t.nav.signOut}</button>
           </div>
         ) : (
-          <button className="nav-login" onClick={openAuth}>Get started</button>
+          <button className="nav-login" onClick={openAuth}>{t.nav.signIn}</button>
         )}
       </header>
 

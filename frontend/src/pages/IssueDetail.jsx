@@ -1,7 +1,7 @@
 
 import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { reportApi, feedbackApi } from '../services/api'
+import { reportApi, feedbackApi, commentApi } from '../services/api'
 import './IssueDetail.css'
 
 const STATUS_CONFIG = {
@@ -48,6 +48,12 @@ function IssueDetail({ token, onAuthRequired }) {
   const [reopenSuccess, setReopenSuccess] = useState('')
   const [reopenError, setReopenError] = useState('')
 
+  // Community discussion comments state
+  const [comments, setComments] = useState([])
+  const [commentText, setCommentText] = useState('')
+  const [submittingComment, setSubmittingComment] = useState(false)
+  const [commentNotice, setCommentNotice] = useState('')
+
   useEffect(() => {
     if (!token) {
       onAuthRequired?.()
@@ -78,6 +84,15 @@ function IssueDetail({ token, onAuthRequired }) {
             }
           } catch {
             // Feedback load failure is non-blocking
+          }
+
+          try {
+            const cmRes = await commentApi.getByIssue(reportData.civic_issue_id)
+            if (active && cmRes?.data) {
+              setComments(cmRes.data)
+            }
+          } catch {
+            // Comments load failure is non-blocking
           }
         }
       } catch (err) {
@@ -142,6 +157,30 @@ function IssueDetail({ token, onAuthRequired }) {
       setReopenError(err.message || 'Failed to request reopening.')
     } finally {
       setSubmittingReopen(false)
+    }
+  }
+
+  const handleCommentSubmit = async (e) => {
+    e.preventDefault()
+    if (!report?.civic_issue_id || !commentText.trim()) return
+    setSubmittingComment(true)
+    setCommentNotice('')
+
+    try {
+      const res = await commentApi.create(
+        report.civic_issue_id,
+        { comment: commentText.trim() },
+        token
+      )
+      if (res?.data) {
+        setComments(prev => [...prev, res.data])
+        setCommentText('')
+        setCommentNotice('Your note has been posted to the civic thread.')
+      }
+    } catch (err) {
+      setCommentNotice(err.message || 'Failed to post comment.')
+    } finally {
+      setSubmittingComment(false)
     }
   }
 
@@ -454,6 +493,72 @@ function IssueDetail({ token, onAuthRequired }) {
         <div className="feedback-alert-success" style={{ margin: '1rem 0' }}>
           {reopenSuccess}
         </div>
+      )}
+
+      {/* Community Discussion & Field Updates */}
+      {report.civic_issue_id && (
+        <section className="issue-discussion-section">
+          <h2>💬 Community Discussion & Progress Notes</h2>
+          <p className="discussion-subtitle">
+            Transparent field dialogue between neighborhood citizens and municipal authorities.
+          </p>
+
+          <div className="comments-timeline">
+            {comments.length === 0 ? (
+              <p className="no-comments-prompt">
+                No discussion notes posted yet. Be the first to share an on-site update below!
+              </p>
+            ) : (
+              comments.map((cm) => (
+                <div key={cm.id} className={`comment-card ${cm.is_official_response ? 'official' : ''}`}>
+                  <div className="comment-card-header">
+                    <div className="comment-author-group">
+                      <span className="comment-author-name">{cm.author_name}</span>
+                      {cm.is_official_response && (
+                        <span className="official-badge-pill">
+                          🏛️ Official Municipal Update
+                        </span>
+                      )}
+                    </div>
+                    <span className="comment-timestamp">
+                      {new Date(cm.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="comment-body-text">{cm.comment}</p>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Comment Submission Form */}
+          <form onSubmit={handleCommentSubmit} className="comment-submission-form">
+            <textarea
+              rows={3}
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              placeholder="Add an update (e.g. 'Repair truck arrived', 'Water leak increasing')…"
+              maxLength={1500}
+              required
+            />
+            <div className="comment-form-footer">
+              <span className="comment-chars-remaining">
+                {1500 - commentText.length} characters remaining
+              </span>
+              <button
+                type="submit"
+                disabled={submittingComment || !commentText.trim()}
+                className="btn-post-comment"
+              >
+                {submittingComment ? 'Posting…' : 'Post Note'}
+              </button>
+            </div>
+            {commentNotice && (
+              <p className="feedback-comment" style={{ marginTop: '0.5rem', color: '#4f46e5' }}>
+                {commentNotice}
+              </p>
+            )}
+          </form>
+        </section>
       )}
 
       {/* Issue ID cross-reference */}

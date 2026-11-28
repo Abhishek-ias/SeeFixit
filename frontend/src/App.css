@@ -61,6 +61,30 @@
   border-radius: 8px;
 }
 
+.nav-lang-picker {
+  display: flex;
+  align-items: center;
+}
+
+.lang-select {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 10px;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.15s ease;
+}
+
+.lang-select:hover,
+.lang-select:focus {
+  border-color: #087e72;
+  background: #ffffff;
+}
+
 .hero {
   padding: 100px 8%;
   min-height: 560px;

@@ -323,6 +323,21 @@ export const feedbackApi = {
 };
 
 /**
+ * Community Discussion & Issue Comments APIs.
+ */
+export const commentApi = {
+  getByIssue: (issueId) =>
+    apiRequest(`/issues/${issueId}/comments`),
+
+  create: (issueId, { comment }, token) =>
+    apiRequest(`/issues/${issueId}/comments`, {
+      method: 'POST',
+      body: { comment },
+      token,
+    }),
+};
+
+/**
  * In-app Notification APIs.
  */
 export const notificationApi = {
