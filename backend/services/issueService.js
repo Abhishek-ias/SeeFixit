@@ -1831,11 +1831,32 @@ async function getMunicipalAnalytics() {
     `;
     const overallSlaRes = await pool.query(overallSlaQuery);
 
+    const wardsScoreboardQuery = `
+        SELECT
+            mw.id AS ward_id,
+            mw.ward_number,
+            mw.name AS ward_name,
+            mw.zone_name,
+            COUNT(ci.id)::int AS total_issues,
+            COUNT(CASE WHEN ci.status = 'RESOLVED' THEN 1 END)::int AS resolved_issues,
+            COUNT(CASE WHEN ci.status IN ('OPEN', 'IN_PROGRESS', 'ON_HOLD', 'REOPENED') THEN 1 END)::int AS active_issues,
+            COUNT(CASE WHEN ci.is_escalated = TRUE AND ci.status IN ('OPEN', 'IN_PROGRESS', 'ON_HOLD', 'REOPENED') THEN 1 END)::int AS escalated_issues,
+            COALESCE(SUM(ci.upvote_count), 0)::int AS total_upvotes,
+            ROUND(AVG(CASE WHEN ci.status = 'RESOLVED' THEN EXTRACT(EPOCH FROM (ci.resolved_at - ci.created_at)) / 3600 END)::numeric, 1) AS avg_resolution_hours,
+            ROUND((COUNT(CASE WHEN ci.status = 'RESOLVED' THEN 1 END)::numeric / NULLIF(COUNT(ci.id), 0)) * 100, 1) AS resolution_rate_percent
+        FROM municipal_wards mw
+        LEFT JOIN civic_issues ci ON mw.id = ci.ward_id
+        GROUP BY mw.id, mw.ward_number, mw.name, mw.zone_name
+        ORDER BY mw.ward_number ASC;
+    `;
+    const wardsScoreboardRes = await pool.query(wardsScoreboardQuery);
+
     return {
         departments: deptSlaRes.rows,
         satisfaction: satRes.rows[0],
         hazards: hazardsRes.rows[0],
-        overallSla: overallSlaRes.rows[0]
+        overallSla: overallSlaRes.rows[0],
+        wardScoreboard: wardsScoreboardRes.rows
     };
 }
 

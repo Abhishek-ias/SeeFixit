@@ -76,6 +76,11 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [escalatedOnly, setEscalatedOnly] = useState(false)
   const [escalationScanning, setEscalationScanning] = useState(false)
 
+  // View state: 'issues' | 'analytics'
+  const [activeView, setActiveView] = useState('issues')
+  const [analyticsData, setAnalyticsData] = useState(null)
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+
   // Selected issue for triage / detail modal
   const [selectedIssueId, setSelectedIssueId] = useState(null)
   const [issueDetails, setIssueDetails] = useState(null)
@@ -207,6 +212,22 @@ function AdminDashboard({ token, user, onAuthRequired }) {
 
     return () => { active = false }
   }, [token, user, search, category, status, departmentId])
+
+  // Load municipal analytics & scoreboard
+  const loadAnalytics = useCallback(async () => {
+    if (!token) return
+    setAnalyticsLoading(true)
+    try {
+      const res = await adminApi.getAnalytics(token)
+      if (res?.data) {
+        setAnalyticsData(res.data)
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to load municipal analytics.')
+    } finally {
+      setAnalyticsLoading(false)
+    }
+  }, [token])
 
   // Load selected issue detail for modal
   const loadIssueDetails = useCallback(async (id) => {
@@ -515,8 +536,9 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       <div className="work-order-scope-tabs">
         <button
           type="button"
-          className={`scope-tab ${!assignedToMeOnly && !escalatedOnly ? 'active' : ''}`}
+          className={`scope-tab ${!assignedToMeOnly && !escalatedOnly && activeView === 'issues' ? 'active' : ''}`}
           onClick={() => {
+            setActiveView('issues')
             setAssignedToMeOnly(false)
             setEscalatedOnly(false)
           }}
@@ -525,8 +547,9 @@ function AdminDashboard({ token, user, onAuthRequired }) {
         </button>
         <button
           type="button"
-          className={`scope-tab ${assignedToMeOnly ? 'active' : ''}`}
+          className={`scope-tab ${assignedToMeOnly && activeView === 'issues' ? 'active' : ''}`}
           onClick={() => {
+            setActiveView('issues')
             setAssignedToMeOnly(true)
             setEscalatedOnly(false)
           }}
@@ -535,18 +558,241 @@ function AdminDashboard({ token, user, onAuthRequired }) {
         </button>
         <button
           type="button"
-          className={`scope-tab scope-tab-escalated ${escalatedOnly ? 'active' : ''}`}
+          className={`scope-tab scope-tab-escalated ${escalatedOnly && activeView === 'issues' ? 'active' : ''}`}
           onClick={() => {
+            setActiveView('issues')
             setEscalatedOnly(true)
             setAssignedToMeOnly(false)
           }}
         >
           🚨 Escalated Grievances
         </button>
+        <button
+          type="button"
+          className={`scope-tab scope-tab-analytics ${activeView === 'analytics' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveView('analytics')
+            loadAnalytics()
+          }}
+        >
+          📊 Ward & Dept Scoreboard
+        </button>
       </div>
 
-      {/* ── Filter Bar ── */}
-      <div className="admin-filter-bar">
+      {activeView === 'analytics' ? (
+        <div className="analytics-view-container">
+          {/* Header & Export Actions */}
+          <div className="analytics-header-actions">
+            <div>
+              <h3>🏛️ Municipal Scoreboard & Operational Analytics</h3>
+              <p>Cross-departmental SLA compliance, ward resolution rankings, and safety threat metrics.</p>
+            </div>
+            <div className="export-btn-group">
+              <a
+                href={`${import.meta.env.VITE_API_BASE_URL?.trim() || '/api'}/admin/export/csv`}
+                target="_blank"
+                rel="noreferrer"
+                className="export-btn export-csv"
+                title="Download full civic database in Open311 CSV format"
+              >
+                📥 Export CSV
+              </a>
+              <a
+                href={`${import.meta.env.VITE_API_BASE_URL?.trim() || '/api'}/admin/export/geojson`}
+                target="_blank"
+                rel="noreferrer"
+                className="export-btn export-geojson"
+                title="Download spatial points in GeoJSON format"
+              >
+                🗺️ Export GeoJSON
+              </a>
+              <button
+                type="button"
+                className="export-btn refresh-btn"
+                onClick={loadAnalytics}
+                disabled={analyticsLoading}
+              >
+                {analyticsLoading ? 'Refreshing…' : '🔄 Refresh Scoreboard'}
+              </button>
+            </div>
+          </div>
+
+          {analyticsLoading ? (
+            <div className="table-loading">
+              <div className="spinner" />
+              <p>Aggregating municipal telemetry…</p>
+            </div>
+          ) : analyticsData ? (
+            <div className="analytics-sections-stack">
+              {/* 1. Ward Performance Scoreboard */}
+              <div className="analytics-section-card">
+                <div className="section-card-header">
+                  <h4>🏛️ Municipal Ward Performance Scoreboard</h4>
+                  <span>Ranked across city administrative zones</span>
+                </div>
+                <div className="admin-table-container">
+                  <table className="admin-table scoreboard-table">
+                    <thead>
+                      <tr>
+                        <th>Ward Code</th>
+                        <th>Ward Name</th>
+                        <th>Zone</th>
+                        <th>Total</th>
+                        <th>Active</th>
+                        <th>Resolved</th>
+                        <th>Escalated</th>
+                        <th>MTTR (Hrs)</th>
+                        <th>Endorsements</th>
+                        <th>Resolution Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {analyticsData.wardScoreboard?.map((w) => (
+                        <tr key={w.ward_id}>
+                          <td><strong>{w.ward_number}</strong></td>
+                          <td>{w.ward_name}</td>
+                          <td><span className="zone-pill">{w.zone_name}</span></td>
+                          <td>{w.total_issues}</td>
+                          <td><span className="active-count">{w.active_issues}</span></td>
+                          <td><span className="resolved-count">{w.resolved_issues}</span></td>
+                          <td>
+                            {w.escalated_issues > 0 ? (
+                              <span className="escalated-pill">⚡ {w.escalated_issues}</span>
+                            ) : (
+                              <span className="clean-pill">0</span>
+                            )}
+                          </td>
+                          <td>{w.avg_resolution_hours ? `${w.avg_resolution_hours}h` : '—'}</td>
+                          <td>👍 {w.total_upvotes || 0}</td>
+                          <td>
+                            <div className="resolution-rate-cell">
+                              <span>{w.resolution_rate_percent || 0}%</span>
+                              <div className="rate-bar-track">
+                                <div
+                                  className="rate-bar-fill"
+                                  style={{ width: `${Math.min(100, w.resolution_rate_percent || 0)}%` }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* 2. Department MTTR & SLA Compliance */}
+              <div className="analytics-section-card">
+                <div className="section-card-header">
+                  <h4>⚡ Department SLA Compliance & Mean Time To Resolve (MTTR)</h4>
+                </div>
+                <div className="admin-table-container">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Department</th>
+                        <th>Total Handled</th>
+                        <th>Resolved Within SLA</th>
+                        <th>SLA Breached</th>
+                        <th>Currently Overdue</th>
+                        <th>Avg Resolution (MTTR)</th>
+                        <th>SLA Compliance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {analyticsData.departments?.map((d) => {
+                        const compliance = d.resolved_count > 0
+                          ? Math.round((d.resolved_within_sla / d.resolved_count) * 100)
+                          : 100
+                        return (
+                          <tr key={d.department_id}>
+                            <td><strong>{d.department_name}</strong></td>
+                            <td>{d.total_issues}</td>
+                            <td><span className="resolved-count">{d.resolved_within_sla}</span></td>
+                            <td><span className="breached-count">{d.resolved_breached_sla}</span></td>
+                            <td>
+                              {d.overdue_active > 0 ? (
+                                <span className="escalated-pill">⚠️ {d.overdue_active}</span>
+                              ) : (
+                                <span className="clean-pill">0</span>
+                              )}
+                            </td>
+                            <td>{d.avg_resolution_hours ? `${d.avg_resolution_hours} hrs` : 'N/A'}</td>
+                            <td>
+                              <span className={`compliance-tag ${compliance >= 80 ? 'good' : compliance >= 60 ? 'fair' : 'poor'}`}>
+                                {compliance}% SLA Met
+                              </span>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* 3. Safety Hazards & Citizen Trust Grid */}
+              <div className="analytics-dual-grid">
+                {analyticsData.hazards && (
+                  <div className="analytics-card-mini">
+                    <h4>⚠️ Critical Safety Threat Matrix</h4>
+                    <div className="hazard-stat-row">
+                      <span>Total Identified Hazards:</span>
+                      <strong>{analyticsData.hazards.total_hazards || 0}</strong>
+                    </div>
+                    <div className="hazard-stat-row">
+                      <span>Active Unresolved Hazards:</span>
+                      <strong className="text-danger">{analyticsData.hazards.active_hazards || 0}</strong>
+                    </div>
+                    <div className="hazard-breakdown">
+                      <span className="hazard-chip">⚡ Electrical: {analyticsData.hazards.electrical_hazards || 0}</span>
+                      <span className="hazard-chip">🚧 Road Collapse: {analyticsData.hazards.structural_hazards || 0}</span>
+                      <span className="hazard-chip">☣️ Public Health: {analyticsData.hazards.health_hazards || 0}</span>
+                    </div>
+                  </div>
+                )}
+
+                {analyticsData.satisfaction && (
+                  <div className="analytics-card-mini">
+                    <h4>⭐ Citizen Trust & Satisfaction Index</h4>
+                    <div className="csat-score-header">
+                      <span className="csat-number">{analyticsData.satisfaction.average_rating || '5.0'}</span>
+                      <div className="csat-meta">
+                        <span className="csat-stars">{'★'.repeat(Math.round(Number(analyticsData.satisfaction.average_rating) || 5))}</span>
+                        <span className="csat-total">Based on {analyticsData.satisfaction.total_reviews || 0} citizen reviews</span>
+                      </div>
+                    </div>
+                    <div className="csat-breakdown-bars">
+                      <div className="csat-bar-row">
+                        <span>5 Stars:</span>
+                        <span>{analyticsData.satisfaction.five_star || 0}</span>
+                      </div>
+                      <div className="csat-bar-row">
+                        <span>4 Stars:</span>
+                        <span>{analyticsData.satisfaction.four_star || 0}</span>
+                      </div>
+                      <div className="csat-bar-row">
+                        <span>3 Stars:</span>
+                        <span>{analyticsData.satisfaction.three_star || 0}</span>
+                      </div>
+                      <div className="csat-bar-row">
+                        <span>≤ 2 Stars (Disputed):</span>
+                        <span className="text-danger">{analyticsData.satisfaction.low_star || 0}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <p className="admin-empty">No municipal analytics data available.</p>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* ── Filter Bar ── */}
+          <div className="admin-filter-bar">
         <div className="filter-item filter-search">
           <label htmlFor="search-input">Search Title</label>
           <input
@@ -764,6 +1010,8 @@ function AdminDashboard({ token, user, onAuthRequired }) {
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* ── Triage / Issue Management Modal ── */}
       {selectedIssueId && (
@@ -818,6 +1066,15 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                         rel="noreferrer"
                       >
                         {Number(issueDetails.issue.latitude).toFixed(5)}, {Number(issueDetails.issue.longitude).toFixed(5)} ↗
+                      </a>
+                      {' · '}
+                      <a
+                        href={`https://www.google.com/maps/dir/?api=1&destination=${issueDetails.issue.latitude},${issueDetails.issue.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="modal-directions-link"
+                      >
+                        🧭 Get Directions
                       </a>
                     </div>
                   </div>
