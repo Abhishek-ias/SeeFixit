@@ -1137,6 +1137,22 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                   </div>
                 )}
 
+                {/* AI Resolution Verification Card */}
+                {issueDetails.resolutionVerification && (
+                  <div className="modal-ai-verification-card">
+                    <div className="verif-card-header">
+                      <div className="verif-title-group">
+                        <span>🤖</span>
+                        <h4>AI Resolution Evidence Audit</h4>
+                      </div>
+                      <span className={`verif-badge ${issueDetails.resolutionVerification.is_likely_resolved ? 'verified' : 'unverified'}`}>
+                        {issueDetails.resolutionVerification.is_likely_resolved ? '✅ Resolution Authenticated' : '⚠️ Unconfirmed Resolution'} ({(issueDetails.resolutionVerification.verification_score * 100).toFixed(0)}% Score)
+                      </span>
+                    </div>
+                    <p className="verif-notes">"{issueDetails.resolutionVerification.verification_notes}"</p>
+                  </div>
+                )}
+
                 {/* Grid of Workflows: Status Transition + Assignment */}
                 <div className="modal-workflow-grid">
                   {/* Status Transition Panel */}

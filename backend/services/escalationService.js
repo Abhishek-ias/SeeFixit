@@ -60,6 +60,17 @@ async function runSlaEscalationScan() {
         const breachedIssues = res.rows;
         const escalated = [];
 
+        // Determine system administrator fallback user ID for automated SLA audit logging
+        let fallbackAdminId = null;
+        if (breachedIssues.length > 0) {
+            const adminRes = await client.query("SELECT id FROM users WHERE role = 'ADMIN' ORDER BY id ASC LIMIT 1;");
+            fallbackAdminId = adminRes.rows[0]?.id;
+            if (!fallbackAdminId) {
+                const anyUserRes = await client.query("SELECT id FROM users ORDER BY id ASC LIMIT 1;");
+                fallbackAdminId = anyUserRes.rows[0]?.id || null;
+            }
+        }
+
         for (const item of breachedIssues) {
             const overdueHours = Math.max(1, Number(item.elapsed_hours) - Number(item.sla_hours));
             const escalationLevel = Number(item.elapsed_hours) >= (Number(item.sla_hours) * 2) ? 2 : 1;
@@ -88,7 +99,7 @@ async function runSlaEscalationScan() {
                 "CIVIC_ISSUE",
                 item.id,
                 "SLA_ESCALATED",
-                item.assigned_to_user_id || null,
+                item.assigned_to_user_id || fallbackAdminId,
                 JSON.stringify({
                     sla_hours: item.sla_hours,
                     overdue_hours: overdueHours,

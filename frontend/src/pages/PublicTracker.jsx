@@ -318,6 +318,16 @@ function PublicTracker({ token, onAuthRequired }) {
                 </div>
               )}
 
+              {/* AI Resolution Evidence Verification Audit */}
+              {issue.verification && (
+                <div className="tracker-ai-verif-box">
+                  <div className="verif-tag">
+                    🤖 AI Resolution Audit: <strong>{issue.verification.is_likely_resolved ? '✅ Authenticated' : '⚠️ Unconfirmed'}</strong> ({(issue.verification.verification_score * 100).toFixed(0)}% Match)
+                  </div>
+                  <p className="verif-text">"{issue.verification.verification_notes}"</p>
+                </div>
+              )}
+
               {/* Location details */}
               {(issue.latitude || issue.longitude) && (
                 <div className="tracker-section">

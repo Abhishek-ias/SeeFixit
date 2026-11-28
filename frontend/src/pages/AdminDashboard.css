@@ -1427,3 +1427,62 @@
   font-size: 0.82rem;
   color: #475569;
 }
+
+/* ── Modal AI Resolution Verification Card ── */
+.modal-ai-verification-card {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-left: 5px solid #16a34a;
+  border-radius: 8px;
+  padding: 0.9rem 1.15rem;
+  margin-bottom: 1.25rem;
+}
+
+.verif-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.verif-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.verif-title-group h4 {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #166534;
+  font-weight: 700;
+}
+
+.verif-badge {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.verif-badge.verified {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.verif-badge.unverified {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.verif-notes {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #14532d;
+  line-height: 1.4;
+  font-style: italic;
+}

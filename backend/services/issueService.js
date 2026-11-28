@@ -1038,6 +1038,24 @@ async function getIssueDetails(issueId) {
 
     const aiAssessment = await getIssueAiAssessment(issueId).catch(() => null);
 
+    const verificationQuery = `
+        SELECT
+            rv.id,
+            rv.evidence_id,
+            rv.verification_score,
+            rv.is_likely_resolved,
+            rv.confidence,
+            rv.verification_notes,
+            rv.model_version,
+            rv.verified_by_officer,
+            rv.created_at
+        FROM resolution_verifications rv
+        WHERE rv.civic_issue_id = $1
+        ORDER BY rv.created_at DESC
+        LIMIT 1;
+    `;
+    const verificationResult = await pool.query(verificationQuery, [issueId]).catch(() => ({ rows: [] }));
+
     return {
         issue: issueResult.rows[0],
         reports: reportsResult.rows,
@@ -1045,7 +1063,8 @@ async function getIssueDetails(issueId) {
         evidence: evidenceResult.rows,
         assignments: assignmentsResult.rows,
         auditLogs: auditResult.rows,
-        aiAssessment
+        aiAssessment,
+        resolutionVerification: verificationResult.rows[0] || null
     };
 
 }
@@ -1925,6 +1944,19 @@ async function getPublicIssueTracking(issueId) {
     `;
     const feedbackRes = await pool.query(feedbackQuery, [issueId]);
 
+    const verificationQuery = `
+        SELECT
+            rv.verification_score,
+            rv.is_likely_resolved,
+            rv.verification_notes,
+            rv.created_at
+        FROM resolution_verifications rv
+        WHERE rv.civic_issue_id = $1
+        ORDER BY rv.created_at DESC
+        LIMIT 1;
+    `;
+    const verifRes = await pool.query(verificationQuery, [issueId]).catch(() => ({ rows: [] }));
+
     const slaHours = issue.sla_hours || 72;
     let slaStatus = 'WITHIN_SLA';
     let slaHoursRemaining = 0;
@@ -1942,7 +1974,8 @@ async function getPublicIssueTracking(issueId) {
         sla_status: slaStatus,
         sla_hours_remaining: slaHoursRemaining,
         timeline: historyRes.rows,
-        feedback: feedbackRes.rows[0] || null
+        feedback: feedbackRes.rows[0] || null,
+        verification: verifRes.rows[0] || null
     };
 }
 
