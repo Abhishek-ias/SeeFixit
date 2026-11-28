@@ -131,7 +131,13 @@ const {
     updateEscalationPolicy,
     reassignToSupervisor
 } = require("../services/escalationService");
-const { analyzeText, recordAiFeedback } = require("../services/aiService");
+const {
+    analyzeText,
+    recordAiFeedback,
+    translateGrievanceText,
+    detectSpamAndAnomaly,
+    getIssueIncidentBriefing
+} = require("../services/aiService");
 const {
     getAllContractors,
     createContractor,
@@ -537,6 +543,68 @@ router.post(
 
         }
 
+    }
+);
+
+// ======================================================
+// POST /api/ai/translate
+// Trilingual civic grievance NLP translation (en, hi, kn)
+// PUBLIC / AUTHENTICATED (DAY 110)
+// ======================================================
+
+router.post(
+    "/ai/translate",
+    async (req, res, next) => {
+        try {
+            const { text, targetLang, sourceLang } = req.body;
+            if (!text) {
+                return sendError(res, 400, "text is required for translation.");
+            }
+            const result = translateGrievanceText({ text, targetLang: targetLang || "en", sourceLang });
+            return sendSuccess(res, 200, "Civic translation completed successfully", result);
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+// ======================================================
+// POST /api/ai/spam-check
+// AI Spam, Fraud & Content Anomaly Screening
+// AUTHENTICATED (DAY 110)
+// ======================================================
+
+router.post(
+    "/ai/spam-check",
+    authenticateToken,
+    async (req, res, next) => {
+        try {
+            const { title, description, latitude, longitude } = req.body;
+            const result = detectSpamAndAnomaly({ title, description, latitude, longitude });
+            return sendSuccess(res, 200, "Spam check completed successfully", result);
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+// ======================================================
+// GET /api/issues/:id/briefing
+// Executive Incident Triage Briefing for Authority Operations
+// AUTHENTICATED (DAY 110)
+// ======================================================
+
+router.get(
+    "/issues/:id/briefing",
+    authenticateToken,
+    validateId,
+    async (req, res, next) => {
+        try {
+            const briefing = await getIssueIncidentBriefing(req.params.id);
+            return sendSuccess(res, 200, "Incident briefing generated successfully", briefing);
+        } catch (error) {
+            next(error);
+        }
     }
 );
 

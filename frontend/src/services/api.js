@@ -208,6 +208,9 @@ export const issueApi = {
 
   getUpvoteStatus: (id, token) =>
     apiRequest(`/issues/${id}/upvote-status`, { token }),
+
+  getBriefing: (id, token) =>
+    apiRequest(`/issues/${id}/briefing`, { token }),
 };
 
 /**
@@ -478,6 +481,19 @@ export const aiApi = {
     apiRequest(`/issues/${issueId}/ai-feedback`, {
       method: 'POST',
       body: feedbackData,
+      token,
+    }),
+
+  translate: ({ text, targetLang, sourceLang }) =>
+    apiRequest('/ai/translate', {
+      method: 'POST',
+      body: { text, targetLang, sourceLang },
+    }),
+
+  spamCheck: ({ title, description, latitude, longitude }, token) =>
+    apiRequest('/ai/spam-check', {
+      method: 'POST',
+      body: { title, description, latitude, longitude },
       token,
     }),
 };

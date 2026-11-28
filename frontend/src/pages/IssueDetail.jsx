@@ -1,7 +1,7 @@
 
 import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { reportApi, feedbackApi, commentApi, issueApi } from '../services/api'
+import { reportApi, feedbackApi, commentApi, issueApi, aiApi } from '../services/api'
 import './IssueDetail.css'
 
 const STATUS_CONFIG = {
@@ -56,6 +56,12 @@ function IssueDetail({ token, onAuthRequired }) {
   const [submittingComment, setSubmittingComment] = useState(false)
   const [commentNotice, setCommentNotice] = useState('')
 
+  // Multilingual translation & AI incident briefing state (Day 110)
+  const [translatedDescription, setTranslatedDescription] = useState(null)
+  const [targetLang, setTargetLang] = useState('orig')
+  const [isTranslating, setIsTranslating] = useState(false)
+  const [incidentBriefing, setIncidentBriefing] = useState(null)
+
   useEffect(() => {
     if (!token) {
       onAuthRequired?.()
@@ -105,6 +111,15 @@ function IssueDetail({ token, onAuthRequired }) {
           } catch {
             // Audit load failure is non-blocking
           }
+
+          try {
+            const briefRes = await issueApi.getBriefing(reportData.civic_issue_id, token)
+            if (active && briefRes?.data) {
+              setIncidentBriefing(briefRes.data)
+            }
+          } catch {
+            // Briefing load is non-blocking
+          }
         }
       } catch (err) {
         if (!active) return
@@ -119,6 +134,25 @@ function IssueDetail({ token, onAuthRequired }) {
     load()
     return () => { active = false }
   }, [id, token, onAuthRequired])
+
+  const handleTranslate = async (lang) => {
+    setTargetLang(lang)
+    if (lang === 'orig' || !report?.description) {
+      setTranslatedDescription(null)
+      return
+    }
+    setIsTranslating(true)
+    try {
+      const res = await aiApi.translate({ text: report.description, targetLang: lang })
+      if (res?.data?.translatedText) {
+        setTranslatedDescription(res.data.translatedText)
+      }
+    } catch {
+      // non-fatal
+    } finally {
+      setIsTranslating(false)
+    }
+  }
 
   const handleFeedbackSubmit = async (e) => {
     e.preventDefault()
@@ -313,11 +347,65 @@ function IssueDetail({ token, onAuthRequired }) {
         </span>
       </div>
 
-      {/* Description */}
+      {/* Description with Multilingual Translation Toggle (Day 110) */}
       <section className="issue-detail-section">
-        <h2>Your description</h2>
-        <p className="issue-detail-description">{report.description}</p>
+        <div className="section-header-row">
+          <h2>Grievance Description</h2>
+          <div className="translation-controls">
+            <span className="trans-label">🌐 Translate:</span>
+            <button
+              type="button"
+              className={`trans-btn ${targetLang === 'orig' ? 'active' : ''}`}
+              onClick={() => handleTranslate('orig')}
+            >
+              Original
+            </button>
+            <button
+              type="button"
+              className={`trans-btn ${targetLang === 'en' ? 'active' : ''}`}
+              onClick={() => handleTranslate('en')}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              className={`trans-btn ${targetLang === 'hi' ? 'active' : ''}`}
+              onClick={() => handleTranslate('hi')}
+            >
+              हिन्दी
+            </button>
+            <button
+              type="button"
+              className={`trans-btn ${targetLang === 'kn' ? 'active' : ''}`}
+              onClick={() => handleTranslate('kn')}
+            >
+              ಕನ್ನಡ
+            </button>
+          </div>
+        </div>
+        <p className="issue-detail-description">
+          {translatedDescription || report.description}
+        </p>
+        {isTranslating && <small className="trans-loading">Translating grievance content…</small>}
       </section>
+
+      {/* AI Incident Briefing Card (Day 110) */}
+      {incidentBriefing && (
+        <section className="issue-detail-section ai-briefing-card">
+          <div className="ai-briefing-header">
+            <h3>🤖 Automated Municipal Incident Triage</h3>
+            <span className="ai-briefing-pill">AI Incident Briefing</span>
+          </div>
+          <div className="ai-briefing-headline">{incidentBriefing.headline}</div>
+          <p className="ai-briefing-summary">{incidentBriefing.summary}</p>
+          <div className="ai-briefing-risk">
+            <strong>Operational Risk Analysis:</strong> {incidentBriefing.riskAnalysis}
+          </div>
+          <div className="ai-briefing-protocol">
+            <strong>Recommended Response Protocol:</strong> {incidentBriefing.recommendedProtocol}
+          </div>
+        </section>
+      )}
 
       {/* Location */}
       {(report.latitude || report.longitude) && (

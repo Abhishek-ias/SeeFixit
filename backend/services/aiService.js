@@ -483,6 +483,266 @@ function generateIncidentBriefing(issue, reports = [], aiAssessment = null) {
     };
 }
 
+// ======================================================
+// MULTILINGUAL NLP & CIVIC TRANSLATION ENGINE (DAY 110)
+// ======================================================
+
+/**
+ * Detects the primary script/language of the input text.
+ * Returns 'kn' (Kannada), 'hi' (Hindi / Devanagari), or 'en' (English / Latin).
+ */
+function detectLanguage(text = "") {
+    if (!text) return "en";
+    const knMatches = (text.match(/[\u0C80-\u0CFF]/g) || []).length;
+    const hiMatches = (text.match(/[\u0900-\u097F]/g) || []).length;
+    const latMatches = (text.match(/[A-Za-z]/g) || []).length;
+
+    if (knMatches > hiMatches && knMatches > latMatches) return "kn";
+    if (hiMatches > knMatches && hiMatches > latMatches) return "hi";
+    return "en";
+}
+
+/**
+ * Civic Ontology Terminology Dictionary for Trilingual Translation (en, hi, kn).
+ */
+const CIVIC_GLOSSARY = [
+    { en: "pothole", hi: "गड्ढा", kn: "ಗುಂಡಿ" },
+    { en: "potholes", hi: "गड्ढे", kn: "ಗುಂಡಿಗಳು" },
+    { en: "road", hi: "सड़क", kn: "ರಸ್ತೆ" },
+    { en: "roads", hi: "सड़कें", kn: "ರಸ್ತೆಗಳು" },
+    { en: "street light", hi: "स्ट्रीट लाइट", kn: "ಬೀದಿ ದೀಪ" },
+    { en: "streetlight", hi: "स्ट्रीट लाइट", kn: "ಬೀದಿ ದೀಪ" },
+    { en: "streetlights", hi: "स्ट्रीट लाइटें", kn: "ಬೀದಿ ದೀಪಗಳು" },
+    { en: "garbage", hi: "कचरा", kn: "ಕಸ" },
+    { en: "trash", hi: "कचरा", kn: "ಕಸ" },
+    { en: "waste", hi: "कचरा", kn: "ತ್ಯಾಜ್ಯ" },
+    { en: "water leakage", hi: "पानी का रिसाव", kn: "ನೀರಿನ ಸೋರಿಕೆ" },
+    { en: "water leak", hi: "पानी का रिसाव", kn: "ನೀರಿನ ಸೋರಿಕೆ" },
+    { en: "pipe burst", hi: "पाइप फटना", kn: "ಪೈಪ್ ಒಡೆದಿದೆ" },
+    { en: "pipeline", hi: "पाइपलाइन", kn: "ಪೈಪ್‌ಲೈನ್" },
+    { en: "water supply", hi: "जल आपूर्ति", kn: "ನೀರು ಸರಬರಾಜು" },
+    { en: "drainage", hi: "जल निकासी", kn: "ಒಳಚರಂಡಿ" },
+    { en: "drain overflow", hi: "नाली का उफान", kn: "ಚರಂಡಿ ಉಕ್ಕಿ ಹರಿಯುವುದು" },
+    { en: "sewage", hi: "गंदा पानी", kn: "ಚರಂಡಿ ನೀರು" },
+    { en: "manhole", hi: "मैनहोल", kn: "ಮ್ಯಾನ್‌ಹೋಲ್" },
+    { en: "open manhole", hi: "खुला मैनहोल", kn: "ತೆರೆದ ಮ್ಯಾನ್‌ಹೋಲ್" },
+    { en: "footpath", hi: "फुटपाथ", kn: "ಕಾಲುದಾರಿ" },
+    { en: "sidewalk", hi: "फुटपाथ", kn: "ಕಾಲುದಾರಿ" },
+    { en: "broken", hi: "टूटा हुआ", kn: "ಮುರಿದ" },
+    { en: "damaged", hi: "क्षतिग्रस्त", kn: "ಹಾನಿಗೊಳಗಾದ" },
+    { en: "dangerous", hi: "खतरनाक", kn: "ಅಪಾಯಕಾರಿ" },
+    { en: "accident", hi: "दुर्घटना", kn: "ಅಪಘಾತ" },
+    { en: "urgent", hi: "तुरंत", kn: "ತುರ್ತು" },
+    { en: "repair", hi: "मरम्मत", kn: "ದುರಸ್ತಿ" },
+    { en: "please fix", hi: "कृपया ठीक करें", kn: "ದಯವಿಟ್ಟು ಸರಿಪಡಿಸಿ" },
+    { en: "hospital", hi: "अस्पताल", kn: "ಆಸ್ಪತ್ರೆ" },
+    { en: "school", hi: "स्कूल", kn: "ಶಾಲೆ" },
+    { en: "ward", hi: "वार्ड", kn: "ವಾರ್ಡ್" },
+    { en: "near", hi: "के पास", kn: "ಹತ್ತಿರ" },
+    { en: "bus stop", hi: "बस स्टॉप", kn: "ಬಸ್ ನಿಲ್ದಾಣ" },
+    { en: "dark", hi: "अंधेरा", kn: "ಕತ್ತಲೆ" },
+    { en: "live wire", hi: "खुला बिजली का तार", kn: "ತೆರೆದ ವಿದ್ಯುತ್ ತಂತಿ" },
+    { en: "overflowing bin", hi: "ओवरफ्लो कूड़ादान", kn: "ಉಕ್ಕಿ ಹರಿಯುವ ಕಸದ ಬುಟ್ಟಿ" },
+    { en: "foul smell", hi: "दुर्गंध", kn: "ಕೆಟ್ಟ ವಾಸನೆ" }
+];
+
+/**
+ * Translates grievance text between English, Hindi, and Kannada.
+ */
+function translateGrievanceText({ text = "", sourceLang = null, targetLang = "en" }) {
+    if (!text || typeof text !== "string") {
+        return { translatedText: "", detectedLang: "en", targetLang };
+    }
+
+    const detected = sourceLang || detectLanguage(text);
+    if (detected === targetLang) {
+        return { translatedText: text, detectedLang: detected, targetLang };
+    }
+
+    let translated = text;
+
+    // Sort glossary so longer (multi-word) phrases are applied first to avoid
+    // partial matches clobbering phrase replacements (e.g. "manhole" before "open manhole").
+    const sortedGlossary = [...CIVIC_GLOSSARY].sort((a, b) => {
+        const lenA = (a[detected] || "").length;
+        const lenB = (b[detected] || "").length;
+        return lenB - lenA; // descending by source-term length
+    });
+
+    // Phrase replacement using domain glossary
+    for (const entry of sortedGlossary) {
+        const fromTerm = entry[detected];
+        const toTerm = entry[targetLang];
+        if (fromTerm && toTerm && fromTerm !== toTerm) {
+            const regex = new RegExp(escapeRegex(fromTerm), "gi");
+            translated = translated.replace(regex, toTerm);
+        }
+    }
+
+    return {
+        originalText: text,
+        translatedText: translated,
+        detectedLang: detected,
+        targetLang
+    };
+}
+
+function escapeRegex(string) {
+    return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// ======================================================
+// AI SPAM, FRAUD & CONTENT ANOMALY DEFENSE (DAY 110)
+// ======================================================
+
+const SPAM_SOLICITATION_KEYWORDS = [
+    "casino", "crypto", "bitcoin", "lottery", "viagra", "free cash",
+    "seo ranking", "click here", "buy now", "discount loan", "telegram @"
+];
+
+const PROFANITY_KEYWORDS = [
+    "bastard", "idiot", "scam city", "stupid municipality"
+];
+
+/**
+ * Detects spam, commercial solicitation, keyboard-mash gibberish, and geographical anomalies.
+ */
+function detectSpamAndAnomaly({ title = "", description = "", latitude = null, longitude = null } = {}) {
+    const reasons = [];
+    let spamScore = 0.0;
+    let isGibberish = false;
+
+    const fullText = `${title} ${description}`.trim();
+    const lowerText = fullText.toLowerCase();
+
+    // 1. Character repetition / keyboard mash
+    const repeatedChars = /(.)\1{4,}/; // 5 or more same characters e.g. aaaaa
+    if (repeatedChars.test(fullText)) {
+        isGibberish = true;
+        spamScore += 0.45;
+        reasons.push("Excessive identical character repetition detected (keyboard mash)");
+    }
+
+    // 2. High consonant density / non-word clusters and keyboard-row patterns
+    const KEYBOARD_ROW_PATTERNS = [
+        /qwer/i, /wert/i, /erty/i, /rtyu/i, /tyui/i, /yuio/i, /uiop/i,
+        /asdf/i, /sdfg/i, /dfgh/i, /fghj/i, /ghjk/i, /hjkl/i,
+        /zxcv/i, /xcvb/i, /cvbn/i, /vbnm/i
+    ];
+    const words = fullText.split(/\s+/).filter(w => w.length >= 5);
+    for (const word of words) {
+        // Words without vowels (English latin) — all consonants
+        if (/^[bcdfghjklmnpqrstvwxyz]{5,}$/i.test(word)) {
+            isGibberish = true;
+            spamScore += 0.50;
+            reasons.push(`Unintelligible non-word string detected: "${word}"`);
+            break;
+        }
+        // Keyboard-row sequential pattern (e.g. asdfghjkl, zxcvbnm, qwertyuiop)
+        if (KEYBOARD_ROW_PATTERNS.some(pat => pat.test(word))) {
+            isGibberish = true;
+            spamScore += 0.50;
+            reasons.push(`Keyboard-row sequential mash detected: "${word}"`);
+            break;
+        }
+    }
+
+    // 3. Commercial solicitation & spam keywords
+    for (const kw of SPAM_SOLICITATION_KEYWORDS) {
+        if (lowerText.includes(kw)) {
+            spamScore += 0.60;
+            reasons.push(`Unsolicited commercial spam keyword detected: "${kw}"`);
+            break;
+        }
+    }
+
+    // 4. Abusive language / profanity screening
+    for (const pf of PROFANITY_KEYWORDS) {
+        if (lowerText.includes(pf)) {
+            spamScore += 0.35;
+            reasons.push(`Inappropriate or non-constructive vocabulary detected: "${pf}"`);
+            break;
+        }
+    }
+
+    // 5. Geographical coordinates out-of-bounds anomaly
+    if (latitude !== null && longitude !== null) {
+        const lat = Number(latitude);
+        const lng = Number(longitude);
+
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+            lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            spamScore += 0.80;
+            reasons.push("Geographical coordinates exceed physical planetary bounds (-90 to 90, -180 to 180)");
+        } else if (lat === 0 && lng === 0) {
+            spamScore += 0.40;
+            reasons.push("Default 'Null Island' (0,0) coordinates submitted without verified GPS fix");
+        }
+    }
+
+    spamScore = Math.min(1.0, Number(spamScore.toFixed(2)));
+    const isSpam = spamScore >= 0.50;
+
+    return {
+        isSpam,
+        spamScore,
+        isGibberish,
+        reasons,
+        clean: !isSpam && reasons.length === 0
+    };
+}
+
+/**
+ * Retrieves the complete incident briefing for a civic issue from database.
+ */
+async function getIssueIncidentBriefing(issueId) {
+    const id = parseInt(issueId, 10);
+    if (!Number.isInteger(id)) {
+        throw new AppError("Invalid issue ID", 400);
+    }
+
+    const issueRes = await pool.query(`
+        SELECT 
+            ci.id,
+            ci.title,
+            ci.category,
+            ci.status,
+            ci.priority_score,
+            ci.upvote_count,
+            d.name AS department_name,
+            mw.name AS ward_name
+        FROM civic_issues ci
+        LEFT JOIN departments d ON ci.department_id = d.id
+        LEFT JOIN municipal_wards mw ON ci.ward_id = mw.id
+        WHERE ci.id = $1;
+    `, [id]);
+
+    if (issueRes.rows.length === 0) {
+        throw new AppError("Civic issue not found", 404);
+    }
+
+    const issue = issueRes.rows[0];
+
+    const reportsRes = await pool.query(`
+        SELECT id, description, created_at
+        FROM reports
+        WHERE civic_issue_id = $1
+        ORDER BY id ASC
+        LIMIT 5;
+    `, [id]);
+
+    const assessmentRes = await pool.query(`
+        SELECT *
+        FROM ai_assessments
+        WHERE civic_issue_id = $1
+        ORDER BY id DESC
+        LIMIT 1;
+    `, [id]);
+
+    const assessment = assessmentRes.rows[0] || null;
+    return generateIncidentBriefing(issue, reportsRes.rows, assessment);
+}
+
 module.exports = {
     analyzeText,
     assessReport,
@@ -490,5 +750,9 @@ module.exports = {
     recordAiFeedback,
     verifyResolutionEvidence,
     generateIncidentBriefing,
+    detectLanguage,
+    translateGrievanceText,
+    detectSpamAndAnomaly,
+    getIssueIncidentBriefing,
     SENSITIVE_ZONE_RULES
 };
