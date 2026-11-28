@@ -13,6 +13,7 @@ import ReportForm from './components/ReportForm'
 import MyReports  from './pages/MyReports'
 import IssueDetail from './pages/IssueDetail'
 import AdminDashboard from './pages/AdminDashboard'
+import AnalyticsDashboard from './pages/AnalyticsDashboard'
 import MapView from './pages/MapView'
 import PublicTracker from './pages/PublicTracker'
 import NotificationBell from './components/NotificationBell'
@@ -154,6 +155,11 @@ function AppInner() {
           {session?.user?.role === 'ADMIN' && (
             <Link to="/admin" className="nav-admin-link">
               {t.nav.admin} 🏛️
+            </Link>
+          )}
+          {session?.user?.role === 'ADMIN' && (
+            <Link to="/analytics" className="nav-admin-link">
+              📊 Analytics
             </Link>
           )}
         </nav>
@@ -347,6 +353,17 @@ function AppInner() {
               <AdminDashboard
                 token={session?.token}
                 user={session?.user}
+                onAuthRequired={handleAuthRequired}
+              />
+            }
+          />
+
+          {/* Analytics Dashboard (Day 111) */}
+          <Route
+            path="/analytics"
+            element={
+              <AnalyticsDashboard
+                token={session?.token}
                 onAuthRequired={handleAuthRequired}
               />
             }
