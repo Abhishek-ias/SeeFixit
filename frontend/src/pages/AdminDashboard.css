@@ -2629,4 +2629,172 @@
   color: #475569;
 }
 
+/* ── Modal Before-and-After Remediation Visual Audit ── */
+.modal-remediation-audit-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 1rem 1.15rem;
+  margin-bottom: 1.25rem;
+}
+
+.audit-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.audit-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.audit-card-title h4 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #1e293b;
+}
+
+.audit-verdict-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.audit-tat-pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #475569;
+  background: #e2e8f0;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+}
+
+.modal-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 0.85rem;
+}
+
+.modal-photo-col {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.modal-photo-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.25rem 0.5rem;
+  letter-spacing: 0.03em;
+}
+
+.modal-img-frame {
+  padding: 0.4rem;
+}
+
+.modal-comparison-img {
+  width: 100%;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+
+.modal-img-frame small {
+  color: #64748b;
+  display: block;
+  font-size: 0.7rem;
+  margin-top: 0.3rem;
+}
+
+.evidence-caption {
+  margin: 0.2rem 0 0 0;
+  font-size: 0.75rem;
+  color: #334155;
+  line-height: 1.3;
+}
+
+.dispute-caption {
+  color: #991b1b;
+  font-style: italic;
+}
+
+.modal-no-img {
+  padding: 2rem 0.75rem;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.78rem;
+  font-style: italic;
+}
+
+.modal-audit-verification-bar {
+  border-top: 1px dashed #cbd5e1;
+  padding-top: 0.65rem;
+}
+
+.audit-verified-badge {
+  background: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+  padding: 0.45rem 0.75rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+}
+
+.audit-action-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.audit-prompt-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.btn-audit-approve {
+  background: #059669;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-audit-approve:hover:not(:disabled) {
+  background: #047857;
+}
+
+.btn-audit-reject {
+  background: #dc2626;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-audit-reject:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
 

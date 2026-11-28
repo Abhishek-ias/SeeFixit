@@ -140,6 +140,11 @@ const {
 } = require("../services/contractorService");
 
 const {
+    getRemediationAuditComparison,
+    verifyRemediationEvidence
+} = require("../services/remediationAuditService");
+
+const {
     sendSuccess,
     sendError
 } = require("../utils/response");
@@ -1485,11 +1490,12 @@ router.post(
     validateId,
     async (req, res, next) => {
         try {
-            const { reason } = req.body;
+            const { reason, evidenceUrl } = req.body;
             const result = await reopenIssueByCitizen({
                 civicIssueId: req.params.id,
                 userId: req.user.userId,
-                reason
+                reason,
+                evidenceUrl
             });
             return sendSuccess(res, 200, "Issue reopened successfully", result);
         } catch (err) {
@@ -2319,6 +2325,46 @@ router.post(
                 performedByUserId: req.user.userId
             });
             return sendSuccess(res, 200, "Field crew assigned successfully", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// BEFORE-AND-AFTER REMEDIATION VISUAL AUDIT & SIGN-OFF
+// ======================================================
+
+router.get(
+    "/issues/:id/remediation-audit",
+    authenticateToken,
+    validateId,
+    async (req, res, next) => {
+        try {
+            const issueId = Number(req.params.id);
+            const auditData = await getRemediationAuditComparison(issueId);
+            return sendSuccess(res, 200, "Remediation audit comparison retrieved successfully", auditData);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/issues/:id/verify-remediation",
+    authenticateToken,
+    requireRole("ADMIN"),
+    validateId,
+    async (req, res, next) => {
+        try {
+            const issueId = Number(req.params.id);
+            const { approved, auditNotes } = req.body;
+            const result = await verifyRemediationEvidence(issueId, {
+                verifiedByUserId: req.user.userId,
+                approved,
+                auditNotes
+            });
+            return sendSuccess(res, 200, "Remediation verification recorded successfully", result);
         } catch (err) {
             next(err);
         }

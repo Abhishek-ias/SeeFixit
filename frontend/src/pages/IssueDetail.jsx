@@ -1,7 +1,7 @@
 
 import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { reportApi, feedbackApi, commentApi } from '../services/api'
+import { reportApi, feedbackApi, commentApi, issueApi } from '../services/api'
 import './IssueDetail.css'
 
 const STATUS_CONFIG = {
@@ -44,9 +44,11 @@ function IssueDetail({ token, onAuthRequired }) {
   const [feedbackError, setFeedbackError] = useState('')
   const [showReopenForm, setShowReopenForm] = useState(false)
   const [reopenReason, setReopenReason] = useState('')
+  const [reopenPhotoUrl, setReopenPhotoUrl] = useState('')
   const [submittingReopen, setSubmittingReopen] = useState(false)
   const [reopenSuccess, setReopenSuccess] = useState('')
   const [reopenError, setReopenError] = useState('')
+  const [remediationAudit, setRemediationAudit] = useState(null)
 
   // Community discussion comments state
   const [comments, setComments] = useState([])
@@ -93,6 +95,15 @@ function IssueDetail({ token, onAuthRequired }) {
             }
           } catch {
             // Comments load failure is non-blocking
+          }
+
+          try {
+            const auditRes = await issueApi.getRemediationAudit(reportData.civic_issue_id, token)
+            if (active && auditRes?.data) {
+              setRemediationAudit(auditRes.data)
+            }
+          } catch {
+            // Audit load failure is non-blocking
           }
         }
       } catch (err) {
@@ -147,12 +158,23 @@ function IssueDetail({ token, onAuthRequired }) {
     try {
       await feedbackApi.reopen(
         report.civic_issue_id,
-        { reason: reopenReason.trim() },
+        {
+          reason: reopenReason.trim(),
+          evidenceUrl: reopenPhotoUrl.trim() || undefined
+        },
         token
       )
-      setReopenSuccess('Dispute submitted. Issue has been reopened for investigation.')
+      setReopenSuccess('Dispute submitted with photographic proof. Issue has been flagged for municipal investigation.')
       setReport(prev => ({ ...prev, civic_issue_status: 'REOPENED' }))
       setShowReopenForm(false)
+      setReopenPhotoUrl('')
+
+      try {
+        const auditRes = await issueApi.getRemediationAudit(report.civic_issue_id, token)
+        if (auditRes?.data) setRemediationAudit(auditRes.data)
+      } catch {
+        // Non-blocking
+      }
     } catch (err) {
       setReopenError(err.message || 'Failed to request reopening.')
     } finally {
@@ -363,6 +385,85 @@ function IssueDetail({ token, onAuthRequired }) {
         </ol>
       </section>
 
+      {/* Before & After Remediation Comparison */}
+      {remediationAudit && (remediationAudit.auditTimeline.beforePhotos.length > 0 || remediationAudit.auditTimeline.afterPhotos.length > 0) && (
+        <section className="issue-detail-section remediation-audit-section">
+          <div className="audit-section-header">
+            <h2>📸 Before & After Remediation Visual Audit</h2>
+            <span className={`audit-verdict-pill verdict-${remediationAudit.auditTimeline.auditVerdict.toLowerCase()}`}>
+              {remediationAudit.auditTimeline.verdictLabel}
+            </span>
+          </div>
+
+          <div className="before-after-grid">
+            {/* Before Photo */}
+            <div className="comparison-card comparison-before">
+              <div className="comparison-card-badge badge-before">1. BEFORE (Reported Defect)</div>
+              {remediationAudit.auditTimeline.beforePhotos[0] ? (
+                <div className="comparison-image-wrapper">
+                  <img
+                    src={remediationAudit.auditTimeline.beforePhotos[0].imageUrl}
+                    alt="Before remediation"
+                    className="comparison-img"
+                  />
+                  <div className="comparison-meta">
+                    <small>Reported on: {new Date(remediationAudit.auditTimeline.beforePhotos[0].timestamp).toLocaleDateString()}</small>
+                  </div>
+                </div>
+              ) : (
+                <div className="no-photo-placeholder">No original photo available</div>
+              )}
+            </div>
+
+            {/* After Photo */}
+            <div className="comparison-card comparison-after">
+              <div className="comparison-card-badge badge-after">2. AFTER (Remediation Work)</div>
+              {remediationAudit.auditTimeline.afterPhotos[0] ? (
+                <div className="comparison-image-wrapper">
+                  <img
+                    src={remediationAudit.auditTimeline.afterPhotos[0].imageUrl}
+                    alt="After remediation"
+                    className="comparison-img"
+                  />
+                  <div className="comparison-meta">
+                    <small>Completed: {new Date(remediationAudit.auditTimeline.afterPhotos[0].timestamp).toLocaleDateString()} by {remediationAudit.auditTimeline.afterPhotos[0].uploadedBy || 'Field Officer'}</small>
+                    {remediationAudit.auditTimeline.afterPhotos[0].description && (
+                      <p>"{remediationAudit.auditTimeline.afterPhotos[0].description}"</p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="no-photo-placeholder">Awaiting official resolution evidence</div>
+              )}
+            </div>
+
+            {/* Dispute Proof (If active) */}
+            {remediationAudit.auditTimeline.disputePhotos.length > 0 && (
+              <div className="comparison-card comparison-dispute">
+                <div className="comparison-card-badge badge-dispute">3. CITIZEN DISPUTE PROOF</div>
+                <div className="comparison-image-wrapper">
+                  <img
+                    src={remediationAudit.auditTimeline.disputePhotos[0].imageUrl}
+                    alt="Citizen dispute proof"
+                    className="comparison-img"
+                  />
+                  <div className="comparison-meta">
+                    <small>Appealed on: {new Date(remediationAudit.auditTimeline.disputePhotos[0].timestamp).toLocaleDateString()}</small>
+                    <p style={{ color: '#991b1b' }}>"{remediationAudit.auditTimeline.disputePhotos[0].description}"</p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {remediationAudit.auditTimeline.beforeAfterVerified && (
+            <div className="inspector-approval-banner">
+              ✅ <strong>Formally Inspected & Approved</strong> by municipal engineer {remediationAudit.auditTimeline.verifiedBy} on {new Date(remediationAudit.auditTimeline.verifiedAt).toLocaleDateString()}.
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Citizen Resolution Verification & Feedback */}
       {report.civic_issue_status === 'RESOLVED' && (
         <section className="issue-detail-section feedback-section">
@@ -453,6 +554,20 @@ function IssueDetail({ token, onAuthRequired }) {
                   required
                   rows={3}
                 />
+
+                <label htmlFor="reopen-photo" style={{ marginTop: '0.75rem', display: 'block' }}>Photographic Proof of Persistent Defect (Optional):</label>
+                <input
+                  type="url"
+                  id="reopen-photo"
+                  placeholder="https://…/photo-of-unresolved-defect.jpg"
+                  value={reopenPhotoUrl}
+                  onChange={(e) => setReopenPhotoUrl(e.target.value)}
+                  style={{ width: '100%', padding: '0.45rem', borderRadius: '4px', border: '1px solid #d1d5db', fontSize: '0.82rem', marginBottom: '0.25rem' }}
+                />
+                <small style={{ color: '#6b7280', display: 'block', marginBottom: '0.75rem', fontSize: '0.75rem' }}>
+                  Attaching photographic proof accelerates municipal supervisory review and holds field contractors accountable.
+                </small>
+
                 <button
                   type="submit"
                   disabled={submittingReopen || !reopenReason.trim()}

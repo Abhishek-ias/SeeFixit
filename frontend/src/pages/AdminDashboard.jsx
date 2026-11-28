@@ -134,6 +134,8 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [selectedIssueId, setSelectedIssueId] = useState(null)
   const [issueDetails, setIssueDetails] = useState(null)
   const [detailsLoading, setDetailsLoading] = useState(false)
+  const [remediationAudit, setRemediationAudit] = useState(null)
+  const [auditVerifying, setAuditVerifying] = useState(false)
 
   // Status transition form in modal
   const [targetStatus, setTargetStatus] = useState('')
@@ -673,8 +675,12 @@ function AdminDashboard({ token, user, onAuthRequired }) {
     if (!id || !token) return
     setDetailsLoading(true)
     try {
-      const res = await issueApi.getById(id, token)
+      const [res, auditRes] = await Promise.all([
+        issueApi.getById(id, token),
+        issueApi.getRemediationAudit(id, token).catch(() => null)
+      ])
       setIssueDetails(res?.data)
+      setRemediationAudit(auditRes?.data || null)
       const valid = getValidNextStatuses(res?.data?.issue?.status)
       setTargetStatus(valid[0]?.value || '')
       setStatusNote('')
@@ -698,6 +704,31 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   function handleCloseTriage() {
     setSelectedIssueId(null)
     setIssueDetails(null)
+    setRemediationAudit(null)
+  }
+
+  // Handle Senior Inspector Remediation Sign-off
+  async function handleVerifyRemediation(issueId, approved) {
+    const promptText = approved
+      ? 'Enter inspector verification notes / quality approval comments:'
+      : 'Enter rejection reason / defect remediation deficiency directives:'
+    const defaultText = approved
+      ? 'Before-and-after photographic evidence formally inspected and compliant with municipal quality standards.'
+      : 'Remediation work does not meet municipal durability specifications; defect persists.'
+    const auditNotes = window.prompt(promptText, defaultText)
+    if (auditNotes === null) return
+
+    setAuditVerifying(true)
+    try {
+      await adminApi.verifyRemediation(issueId, { approved, auditNotes }, token)
+      setNotice(`🔍 Remediation evidence ${approved ? 'approved' : 'rejected'} for Issue #${issueId}.`)
+      await loadIssueDetails(issueId)
+      fetchIssues(pagination.page)
+    } catch (err) {
+      alert(err.message || 'Failed to record remediation verification.')
+    } finally {
+      setAuditVerifying(false)
+    }
   }
 
   // Handle Status Update
@@ -2579,6 +2610,110 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                     </div>
                     <div className="briefing-protocol-row">
                       <strong>Action Protocol:</strong> <span>{issueDetails.executiveBriefing.recommendedProtocol}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Before & After Remediation Visual Audit & Inspector Sign-off */}
+                {remediationAudit && (remediationAudit.auditTimeline.beforePhotos.length > 0 || remediationAudit.auditTimeline.afterPhotos.length > 0) && (
+                  <div className="modal-remediation-audit-card">
+                    <div className="audit-card-top">
+                      <div className="audit-card-title">
+                        <span>📸</span>
+                        <h4>Before-and-After Remediation Visual Audit</h4>
+                        <span className={`audit-verdict-tag verdict-${remediationAudit.auditTimeline.auditVerdict.toLowerCase()}`}>
+                          {remediationAudit.auditTimeline.verdictLabel}
+                        </span>
+                      </div>
+                      {remediationAudit.issue.turnaroundHours !== null && (
+                        <div className="audit-tat-pill">
+                          ⏱️ Turnaround: {remediationAudit.issue.turnaroundHours} hrs
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="modal-comparison-grid">
+                      {/* Before: Reported Defect */}
+                      <div className="modal-photo-col">
+                        <div className="modal-photo-badge badge-before">1. BEFORE (Reported Defect)</div>
+                        {remediationAudit.auditTimeline.beforePhotos[0] ? (
+                          <div className="modal-img-frame">
+                            <img
+                              src={remediationAudit.auditTimeline.beforePhotos[0].imageUrl}
+                              alt="Before remediation"
+                              className="modal-comparison-img"
+                            />
+                            <small>Reported on: {new Date(remediationAudit.auditTimeline.beforePhotos[0].timestamp).toLocaleDateString()}</small>
+                          </div>
+                        ) : (
+                          <div className="modal-no-img">No initial photo available</div>
+                        )}
+                      </div>
+
+                      {/* After: Remediation Work */}
+                      <div className="modal-photo-col">
+                        <div className="modal-photo-badge badge-after">2. AFTER (Resolution Evidence)</div>
+                        {remediationAudit.auditTimeline.afterPhotos[0] ? (
+                          <div className="modal-img-frame">
+                            <img
+                              src={remediationAudit.auditTimeline.afterPhotos[0].imageUrl}
+                              alt="After remediation"
+                              className="modal-comparison-img"
+                            />
+                            <small>Uploaded by: {remediationAudit.auditTimeline.afterPhotos[0].uploadedBy || 'Field Crew'}</small>
+                            {remediationAudit.auditTimeline.afterPhotos[0].description && (
+                              <p className="evidence-caption">"{remediationAudit.auditTimeline.afterPhotos[0].description}"</p>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="modal-no-img">Awaiting resolution photographic evidence</div>
+                        )}
+                      </div>
+
+                      {/* Dispute Proof (If active) */}
+                      {remediationAudit.auditTimeline.disputePhotos.length > 0 && (
+                        <div className="modal-photo-col modal-photo-dispute">
+                          <div className="modal-photo-badge badge-dispute">3. CITIZEN DISPUTE PROOF</div>
+                          <div className="modal-img-frame">
+                            <img
+                              src={remediationAudit.auditTimeline.disputePhotos[0].imageUrl}
+                              alt="Citizen dispute proof"
+                              className="modal-comparison-img"
+                            />
+                            <small>Appealed on: {new Date(remediationAudit.auditTimeline.disputePhotos[0].timestamp).toLocaleDateString()}</small>
+                            <p className="evidence-caption dispute-caption">"{remediationAudit.auditTimeline.disputePhotos[0].description}"</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Inspector Sign-off Action Bar */}
+                    <div className="modal-audit-verification-bar">
+                      {remediationAudit.auditTimeline.beforeAfterVerified ? (
+                        <div className="audit-verified-badge">
+                          ✅ <strong>Formally Inspected & Approved</strong> by {remediationAudit.auditTimeline.verifiedBy || 'Municipal Engineer'} on {new Date(remediationAudit.auditTimeline.verifiedAt).toLocaleDateString()}
+                        </div>
+                      ) : (
+                        <div className="audit-action-group">
+                          <span className="audit-prompt-label">Inspector Quality Sign-off:</span>
+                          <button
+                            type="button"
+                            className="btn-audit-approve"
+                            onClick={() => handleVerifyRemediation(issueDetails.issue.issue_id || issueDetails.issue.id, true)}
+                            disabled={auditVerifying}
+                          >
+                            {auditVerifying ? 'Verifying…' : '✅ Approve Remediation Evidence'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-audit-reject"
+                            onClick={() => handleVerifyRemediation(issueDetails.issue.issue_id || issueDetails.issue.id, false)}
+                            disabled={auditVerifying}
+                          >
+                            {auditVerifying ? 'Verifying…' : '⚠️ Reject & Flag Deficiency'}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

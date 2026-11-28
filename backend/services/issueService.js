@@ -1813,7 +1813,7 @@ async function getResolutionFeedback(civicIssueId) {
     return res.rows;
 }
 
-async function reopenIssueByCitizen({ civicIssueId, userId, reason }) {
+async function reopenIssueByCitizen({ civicIssueId, userId, reason, evidenceUrl = null }) {
     const issueCheck = await pool.query(
         "SELECT id, status FROM civic_issues WHERE id = $1",
         [civicIssueId]
@@ -1844,11 +1844,31 @@ async function reopenIssueByCitizen({ civicIssueId, userId, reason }) {
         throw new AppError("You can only request reopening for issues you have reported", 403);
     }
 
+    const disputeReason = reason ? reason.trim() : "Citizen requested reopening due to unresolved defect";
+
+    // Flag dispute and store photographic evidence proof
+    await pool.query(`
+        UPDATE civic_issues
+        SET is_disputed = TRUE,
+            disputed_at = CURRENT_TIMESTAMP,
+            dispute_reason = $1,
+            dispute_evidence_url = $2
+        WHERE id = $3;
+    `, [disputeReason, evidenceUrl ? evidenceUrl.trim() : null, civicIssueId]);
+
+    // If photographic evidence proof is provided, save in issue_evidence
+    if (evidenceUrl && evidenceUrl.trim()) {
+        await pool.query(`
+            INSERT INTO issue_evidence (civic_issue_id, uploaded_by, image, description, evidence_type)
+            VALUES ($1, $2, $3, $4, 'REOPEN_DISPUTE_PROOF');
+        `, [civicIssueId, userId, evidenceUrl.trim(), `Citizen Dispute Proof: ${disputeReason}`]);
+    }
+
     return await updateIssueStatus(
         civicIssueId,
         "REOPENED",
         userId,
-        `Citizen Reopen Request: ${reason || "Resolution dispute"}`
+        `Citizen Reopen Request: ${disputeReason}`
     );
 }
 

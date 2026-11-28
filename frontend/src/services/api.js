@@ -179,6 +179,9 @@ export const issueApi = {
   getEvidence: (id, token) =>
     apiRequest(`/issues/${id}/evidence`, { token }),
 
+  getRemediationAudit: (id, token) =>
+    apiRequest(`/issues/${id}/remediation-audit`, { token }),
+
   getMapIssues: (params = {}) => {
     const query = new URLSearchParams(
       Object.fromEntries(
@@ -427,6 +430,13 @@ export const adminApi = {
       body: data,
       token,
     }),
+
+  verifyRemediation: (issueId, data, token) =>
+    apiRequest(`/admin/issues/${issueId}/verify-remediation`, {
+      method: 'POST',
+      body: data,
+      token,
+    }),
 };
 
 /**
@@ -480,10 +490,10 @@ export const feedbackApi = {
   getByIssue: (issueId, token) =>
     apiRequest(`/issues/${issueId}/feedback`, { token }),
 
-  reopen: (issueId, { reason }, token) =>
+  reopen: (issueId, { reason, evidenceUrl }, token) =>
     apiRequest(`/issues/${issueId}/reopen`, {
       method: 'POST',
-      body: { reason },
+      body: { reason, evidenceUrl },
       token,
     }),
 };

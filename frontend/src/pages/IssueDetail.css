@@ -662,3 +662,142 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* ── Before & After Remediation Visual Audit ── */
+.remediation-audit-section {
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 1.25rem;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 1.5rem;
+}
+
+.audit-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid #f1f5f9;
+  padding-bottom: 0.75rem;
+}
+
+.audit-section-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.audit-verdict-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.verdict-verified_by_inspector {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #6ee7b7;
+}
+
+.verdict-resolved_pending_inspection {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
+.verdict-under_dispute_audit,
+.verdict-reopened_second_pass {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.verdict-unverified_resolution {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.before-after-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.comparison-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+
+.comparison-card-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.35rem 0.65rem;
+  letter-spacing: 0.04em;
+}
+
+.badge-before {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.badge-after {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.badge-dispute {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.comparison-image-wrapper {
+  padding: 0.5rem;
+}
+
+.comparison-img {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+
+.comparison-meta {
+  padding: 0.4rem 0.25rem 0.1rem 0.25rem;
+}
+
+.comparison-meta small {
+  color: #64748b;
+  display: block;
+  font-size: 0.72rem;
+}
+
+.comparison-meta p {
+  margin: 0.2rem 0 0 0;
+  font-size: 0.78rem;
+  color: #334155;
+}
+
+.no-photo-placeholder {
+  padding: 2.5rem 1rem;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.82rem;
+  font-style: italic;
+}
+
+.inspector-approval-banner {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.82rem;
+  color: #166534;
+}
