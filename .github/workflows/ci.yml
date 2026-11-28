@@ -1,4 +1,4 @@
-name: CI
+name: SeeFixit Production Quality & Integration Pipeline
 
 on:
   push:
@@ -6,10 +6,15 @@ on:
   pull_request:
     branches: [ master, main ]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  backend-checks:
-    name: Backend Tests & Lint
+  lint-and-frontend-build:
+    name: Frontend Quality Gates (Oxlint & Vite Production Build)
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,39 +23,61 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: backend/package-lock.json
-
-      - name: Install dependencies
-        working-directory: backend
-        run: npm ci
-
-      - name: Run Unit Tests
-        working-directory: backend
-        run: node --test tests/ai.test.js tests/authority-validation.test.js tests/gis.test.js tests/open311.test.js
-
-  frontend-checks:
-    name: Frontend Lint & Build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+          cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
 
-      - name: Run Linter
-        working-directory: frontend
-        run: npm run lint
+      - name: Oxlint Static Code Analysis
+        run: npm --prefix frontend run lint
 
-      - name: Build Application
-        working-directory: frontend
-        run: npm run build
+      - name: Vite Production Build
+        run: npm --prefix frontend run build
+
+  backend-integration-tests:
+    name: Backend Integration & Open311 Interoperability Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: seefixit_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm --prefix backend ci
+
+      - name: Run Schema Auto-Migrations
+        env:
+          DATABASE_URL: postgres://test_user:test_password@localhost:5432/seefixit_test_db
+          JWT_SECRET: ci_test_jwt_secret_key_12345
+          NODE_ENV: test
+        run: node backend/db/autoMigrate.js
+
+      - name: Run Full Integration Test Suite
+        env:
+          DATABASE_URL: postgres://test_user:test_password@localhost:5432/seefixit_test_db
+          JWT_SECRET: ci_test_jwt_secret_key_12345
+          NODE_ENV: test
+        run: node --test backend/tests/*.test.js

@@ -1,29 +1,24 @@
-# ── SeeFixit Backend Dockerfile ────────────────────────
-FROM node:22-alpine AS runner
+# Multi-stage production build for SeeFixit Express API
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-# Security & environment
-ENV NODE_ENV=production
-
-# Install curl for container health check
-RUN apk add --no-cache curl
-
-# Copy dependency manifests
-COPY package.json package-lock.json ./
-
-# Install dependencies cleanly
+COPY package*.json ./
 RUN npm ci --omit=dev
 
-# Copy application code
-COPY . .
+FROM node:22-alpine
 
-# Set non-root user for security
-USER node
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=5000
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY . .
 
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -f http://localhost:5000/api/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:5000/api/health || exit 1
 
-CMD ["npm", "start"]
+CMD ["node", "server.js"]
