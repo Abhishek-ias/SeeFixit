@@ -81,6 +81,10 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [analyticsData, setAnalyticsData] = useState(null)
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
 
+  // System health & telemetry state
+  const [systemMetrics, setSystemMetrics] = useState(null)
+  const [metricsLoading, setMetricsLoading] = useState(false)
+
   // Webhooks management state
   const [webhooks, setWebhooks] = useState([])
   const [webhooksLoading, setWebhooksLoading] = useState(false)
@@ -253,6 +257,42 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       setWebhooksLoading(false)
     }
   }, [token])
+
+  // Load municipal platform health & telemetry metrics
+  const loadSystemMetrics = useCallback(async () => {
+    if (!token) return
+    setMetricsLoading(true)
+    try {
+      const res = await adminApi.getSystemMetrics(token)
+      if (res?.data) setSystemMetrics(res.data)
+    } catch (err) {
+      console.error('Failed to load system metrics:', err)
+    } finally {
+      setMetricsLoading(false)
+    }
+  }, [token])
+
+  // Regulatory archival evaluation & execution
+  async function handleArchiveCheck(dryRun = true) {
+    try {
+      const res = await adminApi.archiveResolved({ retentionDays: 180, dryRun }, token)
+      if (dryRun) {
+        if (res?.data?.eligibleForArchivalCount === 0) {
+          alert('Archival Evaluation: No resolved complaints exceed the 180-day retention threshold.')
+        } else {
+          if (window.confirm(`Found ${res.data.eligibleForArchivalCount} resolved complaints older than 180 days. Proceed with regulatory archival?`)) {
+            await handleArchiveCheck(false)
+          }
+        }
+      } else {
+        setNotice(res?.data?.message || 'Archival policy completed.')
+        await loadAnalytics()
+        await loadSystemMetrics()
+      }
+    } catch (err) {
+      alert(err.message || 'Archival operation failed.')
+    }
+  }
 
   async function handleRegisterWebhook(e) {
     e.preventDefault()
@@ -660,6 +700,7 @@ function AdminDashboard({ token, user, onAuthRequired }) {
           onClick={() => {
             setActiveView('analytics')
             loadAnalytics()
+            loadSystemMetrics()
           }}
         >
           📊 Ward & Dept Scoreboard
@@ -706,10 +747,13 @@ function AdminDashboard({ token, user, onAuthRequired }) {
               <button
                 type="button"
                 className="export-btn refresh-btn"
-                onClick={loadAnalytics}
-                disabled={analyticsLoading}
+                onClick={() => {
+                  loadAnalytics()
+                  loadSystemMetrics()
+                }}
+                disabled={analyticsLoading || metricsLoading}
               >
-                {analyticsLoading ? 'Refreshing…' : '🔄 Refresh Scoreboard'}
+                {analyticsLoading || metricsLoading ? 'Refreshing…' : '🔄 Refresh Scoreboard'}
               </button>
             </div>
           </div>
@@ -879,6 +923,54 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                       </div>
                     </div>
                   </div>
+                )}
+              </div>
+
+              {/* 4. Municipal System Health & Resource Monitor */}
+              <div className="system-monitor-card">
+                <div className="section-card-header">
+                  <h4>🖥️ Municipal Platform Telemetry & Data Retention</h4>
+                  <span>Resource consumption, connection telemetry & archival compliance</span>
+                </div>
+                {systemMetrics ? (
+                  <>
+                    <div className="metrics-tiles-grid">
+                      <div className="metric-tile">
+                        <div className="metric-tile-label">Node Process Memory</div>
+                        <div className="metric-tile-value">{systemMetrics.process?.memory?.heapUsedMB} MB</div>
+                        <div className="metric-tile-sub">Heap Total: {systemMetrics.process?.memory?.heapTotalMB} MB | RSS: {systemMetrics.process?.memory?.rssMB} MB</div>
+                      </div>
+                      <div className="metric-tile">
+                        <div className="metric-tile-label">Database Pool Status</div>
+                        <div className="metric-tile-value">{systemMetrics.database?.pool?.idleCount} Idle / {systemMetrics.database?.pool?.totalCount} Total</div>
+                        <div className="metric-tile-sub">Engine: {systemMetrics.database?.version || 'PostgreSQL'}</div>
+                      </div>
+                      <div className="metric-tile">
+                        <div className="metric-tile-label">System-Wide Records</div>
+                        <div className="metric-tile-value">{systemMetrics.entityCounts?.activeIssues} Active</div>
+                        <div className="metric-tile-sub">{systemMetrics.entityCounts?.archivedIssues || 0} Archived | {systemMetrics.entityCounts?.totalReports || 0} Reports</div>
+                      </div>
+                      <div className="metric-tile">
+                        <div className="metric-tile-label">SLA Compliance Rate</div>
+                        <div className="metric-tile-value">{systemMetrics.performance?.slaCompliancePercentage}%</div>
+                        <div className="metric-tile-sub">{systemMetrics.performance?.resolvedWithinSla} of {systemMetrics.performance?.totalResolvedIssues} resolved within SLA</div>
+                      </div>
+                    </div>
+                    <div className="archival-action-bar">
+                      <div className="archival-info">
+                        <strong>Regulatory Data Retention Policy:</strong> Resolving records older than 180 days are securely archived out of high-velocity operational feeds while maintaining permanent audit logs.
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-archive-evaluate"
+                        onClick={() => handleArchiveCheck(true)}
+                      >
+                        📦 Evaluate 180-Day Regulatory Archival
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="admin-empty">Telemetry metrics loading or unavailable.</p>
                 )}
               </div>
             </div>

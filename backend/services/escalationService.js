@@ -13,9 +13,11 @@ async function ensureEscalationSchema(db = pool) {
             ALTER TABLE civic_issues
             ADD COLUMN IF NOT EXISTS is_escalated BOOLEAN NOT NULL DEFAULT FALSE,
             ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMP WITH TIME ZONE NULL,
-            ADD COLUMN IF NOT EXISTS escalation_level INT NOT NULL DEFAULT 0;
+            ADD COLUMN IF NOT EXISTS escalation_level INT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS last_escalation_alert_at TIMESTAMP WITH TIME ZONE NULL;
             CREATE INDEX IF NOT EXISTS idx_civic_issues_is_escalated ON civic_issues(is_escalated);
             CREATE INDEX IF NOT EXISTS idx_civic_issues_escalation_level ON civic_issues(escalation_level);
+            CREATE INDEX IF NOT EXISTS idx_civic_issues_last_alert ON civic_issues(last_escalation_alert_at);
         `);
     } catch {
         // Non-blocking schema check
@@ -54,7 +56,11 @@ async function runSlaEscalationScan() {
             LEFT JOIN categories c ON ci.category = c.code
             WHERE ci.status IN ('OPEN', 'IN_PROGRESS', 'ON_HOLD', 'REOPENED')
               AND (NOW() - ci.created_at) > (COALESCE(c.sla_hours, 72) || ' hours')::interval
-              AND ci.is_escalated = FALSE;
+              AND (
+                  ci.is_escalated = FALSE
+                  OR (ci.escalation_level = 1 AND (NOW() - ci.created_at) >= ((COALESCE(c.sla_hours, 72) * 2) || ' hours')::interval)
+              )
+              AND (ci.last_escalation_alert_at IS NULL OR ci.last_escalation_alert_at < NOW() - INTERVAL '12 hours');
         `;
 
         const res = await client.query(scanQuery);
@@ -78,12 +84,13 @@ async function runSlaEscalationScan() {
 
             await client.query("BEGIN");
 
-            // 1. Mark issue as escalated
+            // 1. Mark issue as escalated and update alert cooldown timestamp
             await client.query(`
                 UPDATE civic_issues
                 SET is_escalated = TRUE,
-                    escalated_at = CURRENT_TIMESTAMP,
-                    escalation_level = $1
+                    escalated_at = COALESCE(escalated_at, CURRENT_TIMESTAMP),
+                    escalation_level = $1,
+                    last_escalation_alert_at = CURRENT_TIMESTAMP
                 WHERE id = $2;
             `, [escalationLevel, item.id]);
 

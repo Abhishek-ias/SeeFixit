@@ -274,6 +274,16 @@ export const adminApi = {
       method: 'POST',
       token,
     }),
+
+  getSystemMetrics: (token) =>
+    apiRequest('/admin/system/metrics', { token }),
+
+  archiveResolved: ({ retentionDays = 180, dryRun = false } = {}, token) =>
+    apiRequest('/admin/system/archive', {
+      method: 'POST',
+      body: { retentionDays, dryRun },
+      token,
+    }),
 };
 
 /**

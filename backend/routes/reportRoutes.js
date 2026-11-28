@@ -60,6 +60,11 @@ const {
 } = require("../services/webhookService");
 
 const {
+    getSystemMetrics,
+    archiveResolvedIssues
+} = require("../services/systemService");
+
+const {
     getWardIssues
 } = require("../services/wardService");
 
@@ -1713,6 +1718,43 @@ router.post(
                 timestamp: new Date().toISOString()
             });
             return sendSuccess(res, 200, "Webhook test dispatch initiated", dispatchResult);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// SYSTEM OBSERVABILITY & ARCHIVAL RETENTION
+// ======================================================
+
+router.get(
+    "/admin/system/metrics",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const metrics = await getSystemMetrics();
+            return sendSuccess(res, 200, "System metrics retrieved", metrics);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/system/archive",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const { retentionDays, dryRun } = req.body;
+            const result = await archiveResolvedIssues({
+                retentionDays,
+                dryRun: Boolean(dryRun),
+                performedByUserId: req.user.userId
+            });
+            return sendSuccess(res, 200, "Archival policy evaluated", result);
         } catch (err) {
             next(err);
         }
