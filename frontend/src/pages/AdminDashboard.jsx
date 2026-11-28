@@ -97,6 +97,7 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   // Workload saturation and cross-agency state
   const [workloadData, setWorkloadData] = useState(null)
   const [crossAgencyData, setCrossAgencyData] = useState(null)
+  const [escalationPolicy, setEscalationPolicy] = useState(null)
 
   // Predictive SLA breach forecast state
   const [slaForecast, setSlaForecast] = useState(null)
@@ -400,16 +401,33 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const loadWorkloadAndCrossAgency = useCallback(async () => {
     if (!token) return
     try {
-      const [wlRes, caRes] = await Promise.all([
+      const [wlRes, caRes, epRes] = await Promise.all([
         adminApi.getDepartmentWorkload(token),
-        adminApi.getCrossAgencyClusters({}, token)
+        adminApi.getCrossAgencyClusters({}, token),
+        adminApi.getEscalationPolicy(token)
       ])
       if (wlRes?.data) setWorkloadData(wlRes.data)
       if (caRes?.data) setCrossAgencyData(caRes.data)
+      if (epRes?.data) setEscalationPolicy(epRes.data)
     } catch (err) {
       console.error('Failed to load workload or cross-agency telemetry:', err)
     }
   }, [token])
+
+  // Reassign grievance to department supervisor
+  async function handleReassignSupervisor(issueId) {
+    if (!window.confirm('Transfer this grievance to the Department Supervisory Engineer? Priority will be elevated.')) {
+      return
+    }
+    try {
+      const res = await adminApi.reassignToSupervisor(issueId, { reason: 'Manual supervisory transfer from control room' }, token)
+      setNotice(`⚡ Grievance #${issueId} transferred to supervisor: ${res?.data?.supervisor?.name || 'Assigned'}`)
+      await loadIssueDetails(issueId)
+      fetchIssues(pagination.page)
+    } catch (err) {
+      alert(err.message || 'Failed to reassign to supervisor.')
+    }
+  }
 
   // Print official field dispatch work order
   async function handlePrintWorkOrder(issueId) {
@@ -1310,6 +1328,16 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                       </tbody>
                     </table>
                   </div>
+
+                  <div className="escalation-policy-bar">
+                    <div className="policy-info">
+                      <strong>⚙️ Statutory SLA Escalation Policy:</strong>{' '}
+                      <span>Level 1: {escalationPolicy?.level1ThresholdMultiplier || 1.0}× SLA</span> &bull;{' '}
+                      <span>Level 2 (Critical): {escalationPolicy?.level2ThresholdMultiplier || 2.0}× SLA</span> &bull;{' '}
+                      <span>Auto-Reassign to Supervisor: <span className="badge badge-success">{escalationPolicy?.autoReassignOnLevel2 ? 'ACTIVE' : 'DISABLED'}</span></span> &bull;{' '}
+                      <span>Priority Boost: +{escalationPolicy?.priorityScoreBoost || 10}</span>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -2148,6 +2176,15 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                         title="Generate official printable field crew work order"
                       >
                         🖨️ Dispatch Work Order
+                      </button>
+                      {' · '}
+                      <button
+                        type="button"
+                        className="modal-directions-link btn-supervisory-reassign-inline"
+                        onClick={() => handleReassignSupervisor(issueDetails.issue.issue_id || issueDetails.issue.id)}
+                        title="Reassign to senior department supervisory engineer"
+                      >
+                        ⚡ Reassign to Supervisor
                       </button>
                     </div>
                   </div>

@@ -1,8 +1,41 @@
 const pool = require("../db/database");
 const logger = require("../utils/logger");
+const AppError = require("../utils/AppError");
 const { createNotification } = require("./notificationService");
 const { sendEscalationAlertEmail } = require("./mailService");
 const { dispatchWebhookEvent } = require("./webhookService");
+
+let escalationPolicy = {
+    level1ThresholdMultiplier: 1.0,
+    level2ThresholdMultiplier: 2.0,
+    autoReassignOnLevel2: true,
+    priorityScoreBoost: 10,
+    supervisorCooldownHours: 12
+};
+
+function getEscalationPolicy() {
+    return { ...escalationPolicy };
+}
+
+function updateEscalationPolicy(newRules = {}) {
+    if (newRules.level1ThresholdMultiplier !== undefined) {
+        escalationPolicy.level1ThresholdMultiplier = Math.max(0.5, Number(newRules.level1ThresholdMultiplier));
+    }
+    if (newRules.level2ThresholdMultiplier !== undefined) {
+        escalationPolicy.level2ThresholdMultiplier = Math.max(1.0, Number(newRules.level2ThresholdMultiplier));
+    }
+    if (newRules.autoReassignOnLevel2 !== undefined) {
+        escalationPolicy.autoReassignOnLevel2 = Boolean(newRules.autoReassignOnLevel2);
+    }
+    if (newRules.priorityScoreBoost !== undefined) {
+        escalationPolicy.priorityScoreBoost = Math.max(0, Math.min(30, Number(newRules.priorityScoreBoost)));
+    }
+    if (newRules.supervisorCooldownHours !== undefined) {
+        escalationPolicy.supervisorCooldownHours = Math.max(1, Number(newRules.supervisorCooldownHours));
+    }
+    logger.info("[Escalation Policy] Updated rules:", escalationPolicy);
+    return getEscalationPolicy();
+}
 
 /**
  * Defensive schema guard ensuring SLA escalation columns exist.
@@ -116,6 +149,13 @@ async function runSlaEscalationScan() {
             ]);
 
             await client.query("COMMIT");
+
+            // Automated supervisory reassignment if Level 2 breach
+            if (escalationLevel === 2 && escalationPolicy.autoReassignOnLevel2) {
+                reassignToSupervisor(item.id, {
+                    reason: "Automated Level 2 Critical SLA breach transfer"
+                }).catch(() => {});
+            }
 
             // Dispatch outbound webhook for SLA breach
             dispatchWebhookEvent("ISSUE_ESCALATED", {
@@ -375,9 +415,140 @@ async function getSlaBreachForecast({ horizonHours = 12 } = {}) {
     };
 }
 
+/**
+ * Transfers an escalated civic issue to the department supervisor / senior engineer.
+ */
+async function reassignToSupervisor(issueId, { performedByUserId = null, reason = "SLA statutory breach mitigation" } = {}) {
+    await ensureEscalationSchema();
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // 1. Fetch issue details and current assignment
+        const issueRes = await client.query(`
+            SELECT ci.id, ci.title, ci.department_id, ci.priority_score, d.name AS department_name
+            FROM civic_issues ci
+            JOIN departments d ON ci.department_id = d.id
+            WHERE ci.id = $1;
+        `, [issueId]);
+
+        if (issueRes.rows.length === 0) {
+            throw new AppError("Civic issue not found", 404);
+        }
+        const issue = issueRes.rows[0];
+
+        // 2. Locate department supervisor (ADMIN in department_members, or system admin fallback)
+        let supervisorRes = await client.query(`
+            SELECT u.id, u.name, u.email
+            FROM users u
+            JOIN department_members dm ON u.id = dm.user_id
+            WHERE dm.department_id = $1 AND u.role = 'ADMIN'
+            ORDER BY u.id ASC
+            LIMIT 1;
+        `, [issue.department_id]);
+
+        let supervisor = supervisorRes.rows[0];
+        if (!supervisor) {
+            // System-wide admin fallback
+            const adminFallback = await client.query("SELECT id, name, email FROM users WHERE role = 'ADMIN' ORDER BY id ASC LIMIT 1;");
+            supervisor = adminFallback.rows[0];
+        }
+
+        if (!supervisor) {
+            throw new AppError("No eligible supervisor found for reassignment", 400);
+        }
+
+        // 3. Reassign issue to supervisor
+        const assignedBy = performedByUserId || supervisor.id;
+        await client.query(`
+            INSERT INTO issue_assignments (civic_issue_id, assigned_to, assigned_by)
+            VALUES ($1, $2, $3);
+        `, [issueId, supervisor.id, assignedBy]);
+
+        // 4. Boost priority score
+        const newPriority = Math.min(100, (Number(issue.priority_score) || 50) + escalationPolicy.priorityScoreBoost);
+        await client.query(`
+            UPDATE civic_issues
+            SET priority_score = $1,
+                is_escalated = TRUE,
+                escalation_level = GREATEST(escalation_level, 2)
+            WHERE id = $2;
+        `, [newPriority, issueId]);
+
+        // 5. Insert official commentary in issue_comments
+        const officialNote = `⚡ [SUPERVISORY ESCALATION REASSIGNMENT] Transferred from field crew to Department Supervisory Engineer (${supervisor.name}). Priority elevated to ${newPriority}/100. Reason: ${reason}.`;
+        await client.query(`
+            INSERT INTO issue_comments (civic_issue_id, user_id, comment, is_official_response)
+            VALUES ($1, $2, $3, TRUE);
+        `, [issueId, supervisor.id, officialNote]);
+
+        // 6. Record audit log
+        await client.query(`
+            INSERT INTO audit_logs (entity_type, entity_id, action, performed_by, details)
+            VALUES ('CIVIC_ISSUE', $1, 'ESCALATION_SUPERVISORY_REASSIGNMENT', $2, $3);
+        `, [
+            issueId,
+            assignedBy,
+            JSON.stringify({
+                departmentId: issue.department_id,
+                departmentName: issue.department_name,
+                supervisorId: supervisor.id,
+                supervisorName: supervisor.name,
+                previousPriority: issue.priority_score,
+                newPriority,
+                reason
+            })
+        ]);
+
+        await client.query("COMMIT");
+
+        // 7. Dispatch in-app notification & webhook event
+        createNotification({
+            userId: supervisor.id,
+            civicIssueId: issueId,
+            title: `⚡ Supervisory Escalation: Issue #${issueId}`,
+            message: `Grievance "${issue.title}" reassigned to you due to SLA breach. Urgent intervention required.`,
+            type: "STATUS_CHANGE"
+        }).catch(() => {});
+
+        dispatchWebhookEvent("ISSUE_ESCALATED", {
+            civicIssueId: issueId,
+            action: "SUPERVISORY_REASSIGNED",
+            department: issue.department_name,
+            supervisorName: supervisor.name,
+            newPriority
+        }).catch(() => {});
+
+        logger.info(`[Supervisory Reassignment] Issue #${issueId} transferred to ${supervisor.name} (Priority: ${newPriority})`);
+
+        return {
+            issueId,
+            departmentName: issue.department_name,
+            supervisor: {
+                id: supervisor.id,
+                name: supervisor.name,
+                email: supervisor.email
+            },
+            previousPriority: issue.priority_score,
+            newPriority,
+            officialNote,
+            reassignedAt: new Date().toISOString()
+        };
+    } catch (err) {
+        try { await client.query("ROLLBACK"); } catch {}
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
 module.exports = {
     runSlaEscalationScan,
     getEscalationStats,
     getEscalatedIssues,
-    getSlaBreachForecast
+    getSlaBreachForecast,
+    getEscalationPolicy,
+    updateEscalationPolicy,
+    reassignToSupervisor
 };

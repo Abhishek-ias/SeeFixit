@@ -123,7 +123,10 @@ const {
     runSlaEscalationScan,
     getEscalationStats,
     getEscalatedIssues,
-    getSlaBreachForecast
+    getSlaBreachForecast,
+    getEscalationPolicy,
+    updateEscalationPolicy,
+    reassignToSupervisor
 } = require("../services/escalationService");
 const { analyzeText, recordAiFeedback } = require("../services/aiService");
 
@@ -2129,6 +2132,57 @@ router.post(
                 flaggedByUserId: req.user.userId
             });
             return sendSuccess(res, 200, "Joint inter-agency action flagged successfully", record);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// SUPERVISORY AUTO-REASSIGNMENT & ESCALATION POLICY
+// ======================================================
+
+router.get(
+    "/admin/system/escalation-policy",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const policy = getEscalationPolicy();
+            return sendSuccess(res, 200, "Escalation policy retrieved", policy);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.patch(
+    "/admin/system/escalation-policy",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const updated = updateEscalationPolicy(req.body);
+            return sendSuccess(res, 200, "Escalation policy updated successfully", updated);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/issues/:id/supervisory-reassign",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const issueId = Number(req.params.id);
+            const { reason } = req.body || {};
+            const result = await reassignToSupervisor(issueId, {
+                performedByUserId: req.user.userId,
+                reason
+            });
+            return sendSuccess(res, 200, "Grievance reassigned to department supervisor", result);
         } catch (err) {
             next(err);
         }

@@ -362,6 +362,23 @@ export const adminApi = {
       body: data,
       token,
     }),
+
+  getEscalationPolicy: (token) =>
+    apiRequest('/admin/system/escalation-policy', { token }),
+
+  updateEscalationPolicy: (rules, token) =>
+    apiRequest('/admin/system/escalation-policy', {
+      method: 'PATCH',
+      body: rules,
+      token,
+    }),
+
+  reassignToSupervisor: (issueId, data = {}, token) =>
+    apiRequest(`/admin/issues/${issueId}/supervisory-reassign`, {
+      method: 'POST',
+      body: data,
+      token,
+    }),
 };
 
 /**
