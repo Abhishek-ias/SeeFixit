@@ -333,6 +333,16 @@ export const adminApi = {
 
   verifyBackup: (filename, token) =>
     apiRequest(`/admin/system/backups/${encodeURIComponent(filename)}/verify`, { token }),
+
+  getPilotSummary: (token) =>
+    apiRequest('/admin/pilot/summary', { token }),
+
+  seedPilot: (data, token) =>
+    apiRequest('/admin/pilot/seed', {
+      method: 'POST',
+      body: data,
+      token,
+    }),
 };
 
 /**

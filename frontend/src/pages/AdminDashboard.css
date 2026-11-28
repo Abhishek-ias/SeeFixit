@@ -1573,6 +1573,34 @@
   border-color: #4f46e5;
 }
 
+.scope-tab-pilot.active {
+  background: #059669;
+  color: #fff;
+  border-color: #047857;
+  box-shadow: 0 2px 8px rgba(5, 150, 105, 0.35);
+}
+
+.pilot-view-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.pilot-scenarios-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 1.5rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.pilot-scenarios-card h4 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 1rem;
+}
+
 .webhooks-view-container {
   display: flex;
   flex-direction: column;

@@ -3,8 +3,8 @@ const pool = require("../db/database");
 const { assessReport } = require("../services/aiService");
 const { verifyResolutionEvidence } = require("../services/aiService");
 
-async function seedPilotWard() {
-    const isForce = process.argv.includes("--force");
+async function seedPilotWard({ force = false } = {}) {
+    const isForce = force || process.argv.includes("--force");
     console.log("======================================================");
     console.log("SeeFixit Turnkey Municipal Pilot Ward Seed Engine");
     console.log("Target Jurisdiction: WARD-102 (Koramangala, South Zone)");
@@ -47,7 +47,11 @@ async function seedPilotWard() {
     if (existingCount > 0 && !isForce) {
         console.log(`ℹ️ Pilot ward already contains ${existingCount} seeded issues.`);
         console.log("Run with `node scripts/seed_pilot_ward.js --force` to purge and re-seed.");
-        process.exit(0);
+        return {
+            seededCount: existingCount,
+            alreadySeeded: true,
+            message: `Pilot ward already contains ${existingCount} seeded issues.`
+        };
     }
 
     if (existingCount > 0 && isForce) {
@@ -254,6 +258,11 @@ async function seedPilotWard() {
     console.log("======================================================");
     console.log(`Successfully initialized Pilot Ward with ${seededCount} live civic issues!`);
     console.log("======================================================");
+    return {
+        seededCount,
+        alreadySeeded: false,
+        message: `Successfully initialized Pilot Ward with ${seededCount} live civic issues!`
+    };
 }
 
 if (require.main === module) {

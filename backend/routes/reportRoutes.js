@@ -90,6 +90,15 @@ const {
 } = require("../services/backupService");
 
 const {
+    getPilotSummary,
+    generatePilotReportHtml
+} = require("../services/pilotService");
+
+const {
+    seedPilotWard
+} = require("../scripts/seed_pilot_ward");
+
+const {
     getWardIssues
 } = require("../services/wardService");
 
@@ -2001,6 +2010,56 @@ router.get(
         try {
             const verification = verifySnapshotIntegrity(req.params.filename);
             return sendSuccess(res, 200, "Snapshot integrity verification completed", verification);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// EXECUTIVE GOVERNANCE & MUNICIPAL PILOT LAUNCHPAD
+// ======================================================
+
+router.get(
+    "/admin/pilot/summary",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const summary = await getPilotSummary();
+            return sendSuccess(res, 200, "Pilot operational summary retrieved", summary);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.get(
+    "/admin/pilot/report",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const summary = await getPilotSummary();
+            const html = generatePilotReportHtml(summary);
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            return res.status(200).send(html);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/pilot/seed",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const result = await seedPilotWard({
+                force: req.body?.force === true
+            });
+            return sendSuccess(res, 200, result.message, result);
         } catch (err) {
             next(err);
         }
