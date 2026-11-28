@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node --test",
     "migrate": "node scripts/migrate.js",
+    "seed:pilot": "node scripts/seed_pilot_ward.js",
     "start": "node server.js"
   },
   "keywords": [],

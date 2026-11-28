@@ -311,6 +311,16 @@ export const adminApi = {
       method: 'PATCH',
       token,
     }),
+
+  getSmsDispatches: (token) =>
+    apiRequest('/admin/sms/dispatches', { token }),
+
+  sendTestSms: (data, token) =>
+    apiRequest('/admin/sms/test', {
+      method: 'POST',
+      body: data,
+      token,
+    }),
 };
 
 /**

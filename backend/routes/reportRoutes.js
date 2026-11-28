@@ -77,6 +77,12 @@ const {
 } = require("../services/advisoryService");
 
 const {
+    sendSms,
+    sendWhatsApp,
+    getRecentDispatches
+} = require("../services/smsService");
+
+const {
     getWardIssues
 } = require("../services/wardService");
 
@@ -1890,6 +1896,52 @@ router.patch(
             }
             const result = await deactivateAdvisory(advisoryId, req.user.userId);
             return sendSuccess(res, 200, "Municipal advisory deactivated", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// SMS & WHATSAPP CITIZEN NOTIFICATION GATEWAY
+// ======================================================
+
+router.get(
+    "/admin/sms/dispatches",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const dispatches = getRecentDispatches();
+            return sendSuccess(res, 200, "Recent SMS/WhatsApp dispatches retrieved", dispatches);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.post(
+    "/admin/sms/test",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const { toPhone, channel, templateName, params } = req.body;
+            let record;
+            if (channel === "WHATSAPP") {
+                record = await sendWhatsApp({
+                    toPhone,
+                    templateName: templateName || "GRIEVANCE_REGISTERED",
+                    params: params || { id: 101, category: "ROAD", ward: "Koramangala", url: "https://seefixit.gov.in/track/101" }
+                });
+            } else {
+                record = await sendSms({
+                    toPhone,
+                    templateName: templateName || "GRIEVANCE_REGISTERED",
+                    params: params || { id: 101, category: "ROAD", ward: "Koramangala", url: "https://seefixit.gov.in/track/101" }
+                });
+            }
+            return sendSuccess(res, 200, "Gateway notification dispatched", record);
         } catch (err) {
             next(err);
         }
