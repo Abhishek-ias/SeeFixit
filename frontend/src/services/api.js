@@ -284,6 +284,12 @@ export const adminApi = {
       body: { retentionDays, dryRun },
       token,
     }),
+
+  getSlaForecast: ({ horizonHours = 12 } = {}, token) =>
+    apiRequest(`/admin/sla/forecast?horizonHours=${encodeURIComponent(horizonHours)}`, { token }),
+
+  getWorkOrderData: (id, token) =>
+    apiRequest(`/issues/${id}/work-order?format=json`, { token }),
 };
 
 /**

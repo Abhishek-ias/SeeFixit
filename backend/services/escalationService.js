@@ -271,8 +271,113 @@ async function getEscalatedIssues({ limit = 50, offset = 0 } = {}) {
     return res.rows;
 }
 
+/**
+ * Calculates predictive SLA breach risk across all active grievances.
+ * Evaluates approaching deadlines within a configurable horizon (default 12 hours),
+ * calculates department queue pressure, and flags at-risk issues before breach occurs.
+ */
+async function getSlaBreachForecast({ horizonHours = 12 } = {}) {
+    await ensureEscalationSchema();
+    const horizon = Math.max(1, Number(horizonHours) || 12);
+
+    const query = `
+        SELECT
+            ci.id,
+            ci.title,
+            ci.category,
+            ci.status,
+            ci.priority_score,
+            ci.created_at,
+            ci.department_id,
+            d.name AS department_name,
+            mw.ward_number,
+            mw.name AS ward_name,
+            COALESCE(c.sla_hours, 72) AS sla_hours,
+            (ci.created_at + (COALESCE(c.sla_hours, 72) || ' hours')::interval) AS sla_deadline,
+            ROUND(EXTRACT(EPOCH FROM ((ci.created_at + (COALESCE(c.sla_hours, 72) || ' hours')::interval) - NOW())) / 3600, 1) AS hours_remaining,
+            ci.is_escalated,
+            ci.escalation_level,
+            (
+                SELECT u.name
+                FROM issue_assignments ia
+                JOIN users u ON ia.assigned_to = u.id
+                WHERE ia.civic_issue_id = ci.id
+                ORDER BY ia.assigned_at DESC LIMIT 1
+            ) AS assigned_to_name
+        FROM civic_issues ci
+        JOIN departments d ON ci.department_id = d.id
+        LEFT JOIN categories c ON ci.category = c.code
+        LEFT JOIN municipal_wards mw ON ci.ward_id = mw.id
+        WHERE ci.status IN ('OPEN', 'IN_PROGRESS', 'ON_HOLD', 'REOPENED')
+          AND ci.is_archived = FALSE
+        ORDER BY hours_remaining ASC;
+    `;
+
+    const res = await pool.query(query);
+    const rows = res.rows;
+
+    const alreadyBreached = [];
+    const atRisk = [];
+    const safe = [];
+    const deptMap = {};
+
+    for (const item of rows) {
+        const hrs = Number(item.hours_remaining);
+        const dept = item.department_name;
+
+        if (!deptMap[dept]) {
+            deptMap[dept] = {
+                departmentName: dept,
+                totalActive: 0,
+                alreadyBreached: 0,
+                atRisk: 0,
+                safe: 0
+            };
+        }
+        deptMap[dept].totalActive += 1;
+
+        if (hrs < 0) {
+            alreadyBreached.push({
+                ...item,
+                urgency: "BREACHED",
+                overdueHours: Math.abs(hrs)
+            });
+            deptMap[dept].alreadyBreached += 1;
+        } else if (hrs <= horizon) {
+            atRisk.push({
+                ...item,
+                urgency: "IMMINENT_RISK",
+                hoursRemaining: hrs
+            });
+            deptMap[dept].atRisk += 1;
+        } else {
+            safe.push({
+                ...item,
+                urgency: "SAFE",
+                hoursRemaining: hrs
+            });
+            deptMap[dept].safe += 1;
+        }
+    }
+
+    return {
+        forecastHorizonHours: horizon,
+        summary: {
+            totalActive: rows.length,
+            alreadyBreachedCount: alreadyBreached.length,
+            atRiskCount: atRisk.length,
+            safeCount: safe.length
+        },
+        departmentBreakdown: Object.values(deptMap),
+        atRiskIssues: atRisk,
+        alreadyBreachedIssues: alreadyBreached.slice(0, 50),
+        generatedAt: new Date().toISOString()
+    };
+}
+
 module.exports = {
     runSlaEscalationScan,
     getEscalationStats,
-    getEscalatedIssues
+    getEscalatedIssues,
+    getSlaBreachForecast
 };

@@ -85,6 +85,9 @@ function AdminDashboard({ token, user, onAuthRequired }) {
   const [systemMetrics, setSystemMetrics] = useState(null)
   const [metricsLoading, setMetricsLoading] = useState(false)
 
+  // Predictive SLA breach forecast state
+  const [slaForecast, setSlaForecast] = useState(null)
+
   // Webhooks management state
   const [webhooks, setWebhooks] = useState([])
   const [webhooksLoading, setWebhooksLoading] = useState(false)
@@ -225,8 +228,21 @@ function AdminDashboard({ token, user, onAuthRequired }) {
         if (active) setLoading(false)
       })
 
+    loadSlaForecast()
+
     return () => { active = false }
-  }, [token, user, search, category, status, departmentId])
+  }, [token, user, search, category, status, departmentId, loadSlaForecast])
+
+  // Load predictive SLA breach forecast
+  const loadSlaForecast = useCallback(async () => {
+    if (!token) return
+    try {
+      const res = await adminApi.getSlaForecast({ horizonHours: 12 }, token)
+      if (res?.data) setSlaForecast(res.data)
+    } catch (err) {
+      console.error('Failed to load SLA forecast:', err)
+    }
+  }, [token])
 
   // Load municipal analytics & scoreboard
   const loadAnalytics = useCallback(async () => {
@@ -237,12 +253,13 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       if (res?.data) {
         setAnalyticsData(res.data)
       }
+      loadSlaForecast()
     } catch (err) {
       setError(err.message || 'Failed to load municipal analytics.')
     } finally {
       setAnalyticsLoading(false)
     }
-  }, [token])
+  }, [token, loadSlaForecast])
 
   // Load municipal webhooks
   const loadWebhooks = useCallback(async () => {
@@ -271,6 +288,29 @@ function AdminDashboard({ token, user, onAuthRequired }) {
       setMetricsLoading(false)
     }
   }, [token])
+
+  // Print official field dispatch work order
+  async function handlePrintWorkOrder(issueId) {
+    if (!issueId) return
+    try {
+      const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || '/api'
+      const res = await fetch(`${baseUrl}/issues/${issueId}/work-order`, {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      })
+      if (!res.ok) throw new Error('Failed to generate work order document')
+      const html = await res.text()
+      const printWin = window.open('', '_blank')
+      if (printWin) {
+        printWin.document.open()
+        printWin.document.write(html)
+        printWin.document.close()
+      }
+    } catch (err) {
+      alert(err.message || 'Error generating work order')
+    }
+  }
 
   // Regulatory archival evaluation & execution
   async function handleArchiveCheck(dryRun = true) {
@@ -873,6 +913,77 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                 </div>
               </div>
 
+              {/* 2b. Predictive SLA Breach Horizon Forecaster */}
+              {slaForecast && (
+                <div className="analytics-section-card forecast-horizon-card">
+                  <div className="section-card-header">
+                    <h4>⏱️ Predictive SLA Breach Horizon Forecaster (Next {slaForecast.forecastHorizonHours || 12} Hours)</h4>
+                    <span>Proactive early-warning telemetry before breach fines and citizen escalation</span>
+                  </div>
+                  <div className="forecast-summary-bar">
+                    <div className="forecast-stat-chip chip-at-risk">
+                      <span className="chip-number">{slaForecast.summary?.atRiskCount || 0}</span>
+                      <span className="chip-label">Imminent Breach (&lt;12h)</span>
+                    </div>
+                    <div className="forecast-stat-chip chip-breached">
+                      <span className="chip-number">{slaForecast.summary?.alreadyBreachedCount || 0}</span>
+                      <span className="chip-label">Already Overdue</span>
+                    </div>
+                    <div className="forecast-stat-chip chip-safe">
+                      <span className="chip-number">{slaForecast.summary?.safeCount || 0}</span>
+                      <span className="chip-label">Safe Horizon</span>
+                    </div>
+                  </div>
+
+                  {slaForecast.atRiskIssues?.length > 0 && (
+                    <div className="admin-table-container forecast-table-container">
+                      <table className="admin-table forecast-table">
+                        <thead>
+                          <tr>
+                            <th>Grievance ID</th>
+                            <th>Title</th>
+                            <th>Department</th>
+                            <th>Ward</th>
+                            <th>Priority</th>
+                            <th>Hours Left</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {slaForecast.atRiskIssues.slice(0, 10).map((issue) => (
+                            <tr key={issue.id}>
+                              <td><strong>#{issue.id}</strong></td>
+                              <td>{issue.title}</td>
+                              <td>{issue.department_name}</td>
+                              <td>{issue.ward_name || 'N/A'}</td>
+                              <td>
+                                <span className={`priority-tag ${Number(issue.priority_score) >= 70 ? 'high' : 'medium'}`}>
+                                  {issue.priority_score}/100
+                                </span>
+                              </td>
+                              <td>
+                                <span className="countdown-pill-warning">
+                                  ⏳ {issue.hoursRemaining}h remaining
+                                </span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn-inspect-forecast"
+                                  onClick={() => setSelectedIssueId(issue.id)}
+                                >
+                                  Inspect &amp; Dispatch
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* 3. Safety Hazards & Citizen Trust Grid */}
               <div className="analytics-dual-grid">
                 {analyticsData.hazards && (
@@ -1094,6 +1205,46 @@ function AdminDashboard({ token, user, onAuthRequired }) {
         </div>
       ) : (
         <>
+          {/* Proactive SLA Breach Forecast Banner */}
+          {slaForecast && slaForecast.summary?.atRiskCount > 0 && (
+            <div className="sla-forecast-banner">
+              <div className="forecast-banner-left">
+                <span className="forecast-pulse-icon">⚠️</span>
+                <div>
+                  <strong>Proactive SLA Breach Risk Alert:</strong>{' '}
+                  <span>
+                    {slaForecast.summary.atRiskCount} active grievance(s) approaching SLA deadline within {slaForecast.forecastHorizonHours || 12}h.
+                    {slaForecast.summary.alreadyBreachedCount > 0 && ` (${slaForecast.summary.alreadyBreachedCount} already breached).`}
+                  </span>
+                </div>
+              </div>
+              <div className="forecast-banner-actions">
+                <button
+                  type="button"
+                  className="btn-filter-at-risk"
+                  onClick={() => {
+                    setEscalatedOnly(true)
+                    setActiveView('issues')
+                  }}
+                >
+                  🚨 Focus Urgent Grievances
+                </button>
+                <button
+                  type="button"
+                  className="btn-view-forecast-breakdown"
+                  onClick={() => {
+                    setActiveView('analytics')
+                    loadAnalytics()
+                    loadSystemMetrics()
+                    loadSlaForecast()
+                  }}
+                >
+                  📊 View SLA Forecast
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* ── Filter Bar ── */}
           <div className="admin-filter-bar">
         <div className="filter-item filter-search">
@@ -1379,6 +1530,15 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                       >
                         🧭 Get Directions
                       </a>
+                      {' · '}
+                      <button
+                        type="button"
+                        className="modal-directions-link btn-print-wo-inline"
+                        onClick={() => handlePrintWorkOrder(issueDetails.issue.issue_id || issueDetails.issue.id)}
+                        title="Generate official printable field crew work order"
+                      >
+                        🖨️ Dispatch Work Order
+                      </button>
                     </div>
                   </div>
                 </div>

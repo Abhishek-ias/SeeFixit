@@ -65,6 +65,11 @@ const {
 } = require("../services/systemService");
 
 const {
+    generateWorkOrderData,
+    renderWorkOrderHtml
+} = require("../services/workOrderService");
+
+const {
     getWardIssues
 } = require("../services/wardService");
 
@@ -76,7 +81,12 @@ const {
 
 const { haversineDistance } = require("../utils/gis");
 const { detectHotspots } = require("../services/gisService");
-const { runSlaEscalationScan, getEscalationStats, getEscalatedIssues } = require("../services/escalationService");
+const {
+    runSlaEscalationScan,
+    getEscalationStats,
+    getEscalatedIssues,
+    getSlaBreachForecast
+} = require("../services/escalationService");
 const { analyzeText, recordAiFeedback } = require("../services/aiService");
 
 const {
@@ -1755,6 +1765,51 @@ router.post(
                 performedByUserId: req.user.userId
             });
             return sendSuccess(res, 200, "Archival policy evaluated", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// ======================================================
+// PREDICTIVE SLA FORECAST & WORK ORDER DISPATCH
+// ======================================================
+
+router.get(
+    "/admin/sla/forecast",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const horizonHours = req.query.horizonHours ? Number(req.query.horizonHours) : 12;
+            const forecast = await getSlaBreachForecast({ horizonHours });
+            return sendSuccess(res, 200, "SLA breach forecast generated", forecast);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+router.get(
+    "/issues/:id/work-order",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const issueId = Number(req.params.id);
+            if (!issueId || Number.isNaN(issueId)) {
+                return sendError(res, 400, "Invalid issue ID");
+            }
+
+            const workOrder = await generateWorkOrderData(issueId);
+
+            if (req.query.format === "json") {
+                return sendSuccess(res, 200, "Work order data retrieved", workOrder);
+            }
+
+            const html = renderWorkOrderHtml(workOrder);
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            return res.status(200).send(html);
         } catch (err) {
             next(err);
         }
