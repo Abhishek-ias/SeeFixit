@@ -446,6 +446,13 @@ export const adminApi = {
 
   getExecutiveDossierData: (token) =>
     apiRequest('/admin/export/executive-dossier/data', { token }),
+
+  importWardsGeoJson: (featureCollection, token, { reassign = true } = {}) =>
+    apiRequest(`/admin/wards/import-geojson?reassign=${reassign ? 'true' : 'false'}`, {
+      method: 'POST',
+      body: featureCollection,
+      token,
+    }),
 };
 
 /**

@@ -112,7 +112,8 @@ const {
 
 const {
     getWardIssues,
-    getWardsGeoJson
+    getWardsGeoJson,
+    importWardsGeoJson
 } = require("../services/wardService");
 
 const {
@@ -2629,6 +2630,22 @@ router.get(
         try {
             const summary = await getMetricsSummary();
             return sendSuccess(res, 200, "Runtime & business observability metrics retrieved", summary);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// POST /api/admin/wards/import-geojson – Bulk import / upsert municipal ward boundaries (Day 113)
+router.post(
+    "/admin/wards/import-geojson",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const reassignUnassigned = req.query.reassign !== "false";
+            const result = await importWardsGeoJson(req.body, { reassignUnassigned });
+            return sendSuccess(res, 200, "Ward GeoJSON boundaries imported successfully", result);
         } catch (err) {
             next(err);
         }

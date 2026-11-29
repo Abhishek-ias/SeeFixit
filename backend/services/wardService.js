@@ -1,8 +1,117 @@
 const pool = require("../db/database");
+const AppError = require("../utils/AppError");
+
+// ======================================================
+// SPATIAL GEOMETRY HELPERS (DAY 113)
+// ======================================================
+
+/**
+ * Ray-casting point-in-ring check.
+ * GeoJSON ring coordinates are [longitude, latitude].
+ */
+function pointInRing(lat, lng, ring) {
+    if (!Array.isArray(ring) || ring.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = Number(ring[i][0]);
+        const yi = Number(ring[i][1]);
+        const xj = Number(ring[j][0]);
+        const yj = Number(ring[j][1]);
+
+        const intersect = ((yi > lat) !== (yj > lat)) &&
+            (lng < ((xj - xi) * (lat - yi)) / ((yj - yi) || 1e-12) + xi);
+        if (intersect) inside = !inside;
+    }
+    return inside;
+}
+
+/**
+ * Checks if a (lat, lng) point falls inside a GeoJSON Polygon or MultiPolygon.
+ * Respects interior hole rings (rings[1..n]).
+ */
+function pointInPolygonGeometry(lat, lng, geometry) {
+    if (!geometry || !geometry.type || !Array.isArray(geometry.coordinates)) {
+        return false;
+    }
+
+    const checkPolygon = (rings) => {
+        if (!Array.isArray(rings) || rings.length === 0) return false;
+        if (!pointInRing(lat, lng, rings[0])) return false;
+        // Exclude if inside any interior hole
+        for (let h = 1; h < rings.length; h++) {
+            if (pointInRing(lat, lng, rings[h])) return false;
+        }
+        return true;
+    };
+
+    if (geometry.type === "Polygon") {
+        return checkPolygon(geometry.coordinates);
+    }
+    if (geometry.type === "MultiPolygon") {
+        return geometry.coordinates.some((polyRings) => checkPolygon(polyRings));
+    }
+    return false;
+}
+
+/**
+ * Computes bounding box and centroid from a GeoJSON Polygon or MultiPolygon.
+ */
+function computeGeometryBounds(geometry) {
+    if (!geometry || (geometry.type !== "Polygon" && geometry.type !== "MultiPolygon")) {
+        throw new AppError("Unsupported GeoJSON geometry type; expected Polygon or MultiPolygon", 400);
+    }
+
+    const points = [];
+    if (geometry.type === "Polygon") {
+        for (const ring of geometry.coordinates || []) {
+            for (const pt of ring) points.push(pt);
+        }
+    } else {
+        for (const poly of geometry.coordinates || []) {
+            for (const ring of poly) {
+                for (const pt of ring) points.push(pt);
+            }
+        }
+    }
+
+    if (points.length < 3) {
+        throw new AppError("Polygon geometry must contain at least 3 coordinate pairs", 400);
+    }
+
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+
+    for (const pt of points) {
+        if (!Array.isArray(pt) || pt.length < 2) {
+            throw new AppError("Invalid GeoJSON coordinate pair", 400);
+        }
+        const lng = Number(pt[0]);
+        const lat = Number(pt[1]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            throw new AppError(`GeoJSON coordinate out of bounds: [${lng}, ${lat}]`, 400);
+        }
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+    }
+
+    return {
+        minLat: Number(minLat.toFixed(6)),
+        maxLat: Number(maxLat.toFixed(6)),
+        minLng: Number(minLng.toFixed(6)),
+        maxLng: Number(maxLng.toFixed(6)),
+        centerLat: Number(((minLat + maxLat) / 2).toFixed(6)),
+        centerLng: Number(((minLng + maxLng) / 2).toFixed(6))
+    };
+}
 
 /**
  * Finds the municipal ward matching given GPS coordinates.
- * Falls back to WARD-100 (General Municipal Jurisdiction) if coordinates lie outside primary bounding boxes.
+ * Uses bounding-box pre-filter followed by exact Point-in-Polygon check when boundary_geojson is stored.
+ * Falls back to WARD-100 (General Municipal Jurisdiction) if coordinates lie outside primary wards.
  */
 async function findWardByCoordinates(latitude, longitude) {
     if (!latitude || !longitude || !Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude))) {
@@ -13,19 +122,24 @@ async function findWardByCoordinates(latitude, longitude) {
     const lng = Number(longitude);
 
     const query = `
-        SELECT id, ward_number, name, zone_name
+        SELECT id, ward_number, name, zone_name, boundary_geojson
         FROM municipal_wards
         WHERE $1 BETWEEN min_lat AND max_lat
           AND $2 BETWEEN min_lng AND max_lng
           AND ward_number != 'WARD-100'
-        ORDER BY (max_lat - min_lat) ASC
-        LIMIT 1;
+        ORDER BY (max_lat - min_lat) ASC;
     `;
 
     try {
         const res = await pool.query(query, [lat, lng]);
-        if (res.rows.length > 0) {
-            return res.rows[0];
+        for (const row of res.rows) {
+            if (row.boundary_geojson) {
+                if (pointInPolygonGeometry(lat, lng, row.boundary_geojson)) {
+                    return { id: row.id, ward_number: row.ward_number, name: row.name, zone_name: row.zone_name };
+                }
+            } else {
+                return { id: row.id, ward_number: row.ward_number, name: row.name, zone_name: row.zone_name };
+            }
         }
 
         // Fallback default ward
@@ -176,6 +290,7 @@ async function getWardsGeoJson() {
             mw.max_lng,
             mw.center_lat,
             mw.center_lng,
+            mw.boundary_geojson,
             COUNT(ci.id)::int AS total_issues,
             COUNT(CASE WHEN ci.status IN ('OPEN', 'IN_PROGRESS', 'ON_HOLD', 'REOPENED') THEN 1 END)::int AS active_issues,
             COUNT(CASE WHEN ci.status = 'RESOLVED' THEN 1 END)::int AS resolved_issues,
@@ -217,7 +332,7 @@ async function getWardsGeoJson() {
         return {
             type: "Feature",
             id: w.id,
-            geometry: {
+            geometry: w.boundary_geojson || {
                 type: "Polygon",
                 coordinates
             },
@@ -255,10 +370,178 @@ async function getWardsGeoJson() {
     };
 }
 
+/**
+ * Imports an RFC 7946 GeoJSON FeatureCollection of municipal ward boundaries.
+ * Upserts wards into `municipal_wards` with exact polygon geometry and computed bounds.
+ * Optionally re-assigns unassigned or fallback (WARD-100) civic_issues into the imported wards.
+ */
+async function importWardsGeoJson(featureCollection, { reassignUnassigned = true } = {}) {
+    if (!featureCollection || featureCollection.type !== "FeatureCollection" || !Array.isArray(featureCollection.features)) {
+        throw new AppError("Invalid GeoJSON payload: expected a FeatureCollection with a features array", 400);
+    }
+
+    if (featureCollection.features.length === 0) {
+        throw new AppError("GeoJSON FeatureCollection must contain at least one feature", 400);
+    }
+
+    const client = await pool.connect();
+    let importedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const importedWards = [];
+    const errors = [];
+
+    try {
+        await client.query("BEGIN");
+
+        for (let idx = 0; idx < featureCollection.features.length; idx++) {
+            const feature = featureCollection.features[idx];
+            if (!feature || feature.type !== "Feature" || !feature.geometry) {
+                skippedCount++;
+                errors.push({ index: idx, reason: "Missing Feature type or geometry" });
+                continue;
+            }
+
+            const props = feature.properties || {};
+            const wardNumber = String(props.wardNumber || props.ward_number || props.code || feature.id || "").trim();
+            const name = String(props.name || props.wardName || props.ward_name || "").trim();
+            const zoneName = String(props.zone || props.zone_name || props.zoneName || "Municipal Zone").trim();
+            const population = Number.isFinite(Number(props.population)) ? Math.max(0, parseInt(props.population, 10)) : 45000;
+
+            if (!wardNumber || !name) {
+                skippedCount++;
+                errors.push({ index: idx, reason: "Missing required wardNumber or name in feature properties" });
+                continue;
+            }
+            if (wardNumber.length > 20) {
+                skippedCount++;
+                errors.push({ index: idx, wardNumber, reason: "wardNumber exceeds maximum length of 20 characters" });
+                continue;
+            }
+
+            let bounds;
+            try {
+                bounds = computeGeometryBounds(feature.geometry);
+            } catch (geomErr) {
+                skippedCount++;
+                errors.push({ index: idx, wardNumber, reason: geomErr.message });
+                continue;
+            }
+
+            const existingRes = await client.query(
+                "SELECT id FROM municipal_wards WHERE ward_number = $1 LIMIT 1;",
+                [wardNumber]
+            );
+            const isUpdate = existingRes.rows.length > 0;
+
+            const upsertQuery = `
+                INSERT INTO municipal_wards (
+                    ward_number, name, zone_name,
+                    min_lat, max_lat, min_lng, max_lng,
+                    center_lat, center_lng, population, boundary_geojson
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+                ON CONFLICT (ward_number) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    zone_name = EXCLUDED.zone_name,
+                    min_lat = EXCLUDED.min_lat,
+                    max_lat = EXCLUDED.max_lat,
+                    min_lng = EXCLUDED.min_lng,
+                    max_lng = EXCLUDED.max_lng,
+                    center_lat = EXCLUDED.center_lat,
+                    center_lng = EXCLUDED.center_lng,
+                    population = EXCLUDED.population,
+                    boundary_geojson = EXCLUDED.boundary_geojson
+                RETURNING id, ward_number, name, zone_name, min_lat, max_lat, min_lng, max_lng, center_lat, center_lng, population;
+            `;
+
+            const upsertRes = await client.query(upsertQuery, [
+                wardNumber,
+                name,
+                zoneName,
+                bounds.minLat,
+                bounds.maxLat,
+                bounds.minLng,
+                bounds.maxLng,
+                bounds.centerLat,
+                bounds.centerLng,
+                population,
+                JSON.stringify(feature.geometry)
+            ]);
+
+            if (isUpdate) updatedCount++;
+            else importedCount++;
+
+            importedWards.push(upsertRes.rows[0]);
+        }
+
+        let reassignedIssuesCount = 0;
+        if (reassignUnassigned && importedWards.length > 0) {
+            const fallbackRes = await client.query(
+                "SELECT id FROM municipal_wards WHERE ward_number = 'WARD-100' LIMIT 1;"
+            );
+            const fallbackId = fallbackRes.rows[0]?.id || null;
+
+            const candidatesRes = await client.query(`
+                SELECT id, latitude, longitude
+                FROM civic_issues
+                WHERE latitude IS NOT NULL
+                  AND longitude IS NOT NULL
+                  AND (ward_id IS NULL ${fallbackId ? "OR ward_id = $1" : ""});
+            `, fallbackId ? [fallbackId] : []);
+
+            for (const issue of candidatesRes.rows) {
+                const lat = Number(issue.latitude);
+                const lng = Number(issue.longitude);
+                for (const w of importedWards) {
+                    if (
+                        lat >= Number(w.min_lat) && lat <= Number(w.max_lat) &&
+                        lng >= Number(w.min_lng) && lng <= Number(w.max_lng)
+                    ) {
+                        const geomRow = await client.query(
+                            "SELECT boundary_geojson FROM municipal_wards WHERE id = $1;",
+                            [w.id]
+                        );
+                        const geom = geomRow.rows[0]?.boundary_geojson;
+                        if (!geom || pointInPolygonGeometry(lat, lng, geom)) {
+                            await client.query(
+                                "UPDATE civic_issues SET ward_id = $1 WHERE id = $2;",
+                                [w.id, issue.id]
+                            );
+                            reassignedIssuesCount++;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        await client.query("COMMIT");
+
+        return {
+            importedCount,
+            updatedCount,
+            skippedCount,
+            reassignedIssuesCount,
+            wards: importedWards,
+            errors
+        };
+    } catch (err) {
+        try { await client.query("ROLLBACK"); } catch {}
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
 module.exports = {
     findWardByCoordinates,
     getAllWards,
     getWardAnalytics,
     getWardIssues,
-    getWardsGeoJson
+    getWardsGeoJson,
+    importWardsGeoJson,
+    pointInRing,
+    pointInPolygonGeometry,
+    computeGeometryBounds
 };

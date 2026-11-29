@@ -78,6 +78,10 @@ app.use(cors({
 // Middleware
 // ======================================================
 
+app.use("/api/admin/wards/import-geojson", express.json({
+    limit: "2mb"
+}));
+
 app.use(express.json({
     limit: "10kb"
 }));
