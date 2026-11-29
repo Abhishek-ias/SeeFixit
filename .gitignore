@@ -12,3 +12,7 @@ frontend/.env.*
 # Dependencies
 backend/node_modules/
 frontend/node_modules/
+
+# Playwright E2E artifacts
+playwright-report/
+test-results/
