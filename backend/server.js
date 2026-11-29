@@ -18,6 +18,8 @@ const swaggerSpec = require("./config/swagger");
 const config = require("./config/config");
 const logger = require("./utils/logger");
 const requestLogger = require("./middleware/requestLogger");
+const httpMetrics = require("./middleware/httpMetrics");
+const { renderPrometheusText } = require("./services/metricsService");
 
 // ======================================================
 // Security Middleware
@@ -84,6 +86,7 @@ app.use(express.json({
 app.use(cookieParser());
 
 app.use(requestLogger);
+app.use(httpMetrics);
 
 // ======================================================
 // Rate Limiting
@@ -186,6 +189,20 @@ app.get("/api/health/live", (req, res) => {
             status: "alive"
         }
     });
+});
+
+// ======================================================
+// Prometheus Metrics Exporter (Day 112)
+// ======================================================
+
+app.get("/metrics", async (req, res, next) => {
+    try {
+        const text = await renderPrometheusText();
+        res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+        return res.status(200).send(text);
+    } catch (err) {
+        next(err);
+    }
 });
 
 // ======================================================

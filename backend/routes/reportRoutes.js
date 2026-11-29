@@ -10,6 +10,7 @@ const validate = require("../middleware/validate");
 const validateId = require("../middleware/validateId");
 const uploadReportImage = require("../middleware/reportImageUpload");
 const reportUploadLimiter = require("../middleware/reportUploadLimiter");
+const { getMetricsSummary } = require("../services/metricsService");
 
 const {
     updateIssueStatusSchema,
@@ -2613,6 +2614,21 @@ router.get(
         try {
             const data = await generateExecutiveDossierData();
             return sendSuccess(res, 200, "Executive audit dossier dataset retrieved", data);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// GET /api/admin/metrics/summary – JSON runtime & business KPI observability summary (Day 112)
+router.get(
+    "/admin/metrics/summary",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const summary = await getMetricsSummary();
+            return sendSuccess(res, 200, "Runtime & business observability metrics retrieved", summary);
         } catch (err) {
             next(err);
         }
