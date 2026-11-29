@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   BrowserRouter,
   Routes,
@@ -10,17 +10,18 @@ import {
 
 import AuthPanel  from './components/AuthPanel'
 import ReportForm from './components/ReportForm'
-import MyReports  from './pages/MyReports'
-import IssueDetail from './pages/IssueDetail'
-import AdminDashboard from './pages/AdminDashboard'
-import AnalyticsDashboard from './pages/AnalyticsDashboard'
-import MapView from './pages/MapView'
-import PublicTracker from './pages/PublicTracker'
 import NotificationBell from './components/NotificationBell'
 import AdvisoryBanner from './components/AdvisoryBanner'
 import PwaBanner from './components/PwaBanner'
 import LivingNeighbourhood from './components/LivingNeighbourhood'
 import CivicIssueExplorer from './components/CivicIssueExplorer'
+
+const MyReports = lazy(() => import('./pages/MyReports'))
+const IssueDetail = lazy(() => import('./pages/IssueDetail'))
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const AnalyticsDashboard = lazy(() => import('./pages/AnalyticsDashboard'))
+const MapView = lazy(() => import('./pages/MapView'))
+const PublicTracker = lazy(() => import('./pages/PublicTracker'))
 
 import { authApi } from './services/api'
 import { LOCALES } from './i18n/locales'
@@ -147,6 +148,7 @@ function AppInner() {
 
   return (
     <div className="app">
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <PwaBanner session={session} />
       {/* ── Navbar ── */}
       <header className="navbar">
@@ -213,8 +215,9 @@ function AppInner() {
       <AdvisoryBanner />
 
       {/* ── Routes ── */}
-      <main>
-        <Routes>
+      <main id="main-content">
+        <Suspense fallback={<div className="route-loading" role="status">Loading view…</div>}>
+          <Routes>
           {/* Home page */}
           <Route
             path="/"
@@ -382,7 +385,8 @@ function AppInner() {
               </div>
             }
           />
-        </Routes>
+          </Routes>
+        </Suspense>
       </main>
 
       {/* Footer */}

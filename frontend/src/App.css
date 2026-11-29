@@ -644,3 +644,30 @@
   background: #ddd6fe;
   color: #4f46e5;
 }
+
+/* Accessibility Skip Link & Route Suspense Fallback */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 9999;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #087e72;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 16px;
+}
+
+.route-loading {
+  padding: 64px 20px;
+  text-align: center;
+  color: #4b6369;
+  font-size: 15px;
+  font-weight: 600;
+}
