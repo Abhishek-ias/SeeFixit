@@ -1037,12 +1037,15 @@ router.post(
 router.get(
     "/admin/stats",
     authenticateToken,
-    requireRole("ADMIN"),
+    requireRole("ADMIN", "SUPERVISOR", "OFFICER"),
+    requireDepartmentScope(),
     async (req, res, next) => {
 
         try {
 
-            const stats = await getAdminStats();
+            const stats = await getAdminStats({
+                departmentIds: req.userDepartmentIds
+            });
 
             return sendSuccess(
                 res,

@@ -1460,37 +1460,45 @@ async function assignIssue(issueId, assignedToUserId, assignedByUserId, notes = 
     }
 }
 
-async function getAdminStats() {
+async function getAdminStats({ departmentIds = null } = {}) {
+    const isScoped = Array.isArray(departmentIds) && departmentIds.length > 0;
+    const deptFilter = isScoped ? "WHERE department_id = ANY($1)" : "";
+    const deptFilterAnd = isScoped ? "AND department_id = ANY($1)" : "";
+    const deptJoinFilter = isScoped ? "WHERE d.id = ANY($1)" : "";
+    const params = isScoped ? [departmentIds] : [];
 
     const statusResult = await pool.query(`
         SELECT status, COUNT(*)::int AS count
         FROM civic_issues
+        ${deptFilter}
         GROUP BY status;
-    `);
+    `, params);
 
     const categoryResult = await pool.query(`
         SELECT category, COUNT(*)::int AS count
         FROM civic_issues
+        ${deptFilter}
         GROUP BY category;
-    `);
+    `, params);
 
     const deptResult = await pool.query(`
         SELECT d.id, d.name, COUNT(ci.id)::int AS count
         FROM departments d
         LEFT JOIN civic_issues ci ON ci.department_id = d.id
+        ${deptJoinFilter}
         GROUP BY d.id, d.name
         ORDER BY d.id ASC;
-    `);
+    `, params);
 
     const totalsResult = await pool.query(`
         SELECT
-            (SELECT COUNT(*)::int FROM civic_issues) AS total_issues,
+            (SELECT COUNT(*)::int FROM civic_issues ${deptFilter}) AS total_issues,
             (SELECT COUNT(*)::int FROM reports) AS total_reports,
             (SELECT COUNT(*)::int FROM users WHERE role = 'CITIZEN') AS total_citizens,
-            (SELECT COUNT(*)::int FROM users WHERE role = 'ADMIN') AS total_officers,
-            (SELECT COUNT(*)::int FROM civic_issues WHERE status = 'RESOLVED') AS resolved_issues,
-            (SELECT COUNT(*)::int FROM civic_issues WHERE status IN ('OPEN', 'IN_PROGRESS', 'REOPENED')) AS active_issues;
-    `);
+            (SELECT COUNT(*)::int FROM users WHERE role IN ('ADMIN', 'SUPERVISOR', 'OFFICER')) AS total_officers,
+            (SELECT COUNT(*)::int FROM civic_issues WHERE status = 'RESOLVED' ${deptFilterAnd}) AS resolved_issues,
+            (SELECT COUNT(*)::int FROM civic_issues WHERE status IN ('OPEN', 'IN_PROGRESS', 'REOPENED') ${deptFilterAnd}) AS active_issues;
+    `, params);
 
     const slaResult = await pool.query(`
         SELECT

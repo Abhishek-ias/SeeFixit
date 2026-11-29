@@ -505,6 +505,9 @@ function ReportForm({
           <span className="report-logo">SF</span>
           <h2 id="report-heading">Report a civic issue</h2>
           <p>Help improve your neighbourhood by reporting a problem you have noticed.</p>
+          <p role="note" style={{ fontSize: '12px', color: '#92400e', background: '#fef3c7', padding: '8px 10px', borderRadius: '8px', marginTop: '8px' }}>
+            For non-emergency civic issues only. For immediate life-safety hazards (fallen live wires, gas leaks, fires), call <strong>112</strong>.
+          </p>
         </div>
 
         <form onSubmit={handleSubmit} noValidate>
