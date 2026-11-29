@@ -4,30 +4,71 @@ const crypto = require("crypto");
 const AppError = require("../utils/AppError");
 const { seedPilotWard } = require("../scripts/seed_pilot_ward");
 
-/**
- * Retrieves the comprehensive operational summary and readiness metrics for the pilot jurisdiction.
- */
-async function getPilotSummary() {
-    // 1. Retrieve target pilot ward
-    const wardRes = await pool.query(`
-        SELECT id, ward_number, name, zone_name, min_lat, max_lat, min_lng, max_lng
-        FROM municipal_wards
-        WHERE ward_number = 'WARD-102'
-        LIMIT 1;
-    `);
+function buildInsufficientPilotSummary(reason) {
+    return {
+        ward: null,
+        metrics: {
+            totalIssues: 0,
+            openCount: 0,
+            inProgressCount: 0,
+            resolvedCount: 0,
+            totalUpvotes: 0,
+            slaCompliancePct: 0,
+            avgTurnaroundHours: 0,
+            avgCitizenRating: 0,
+            feedbackCount: 0,
+            activeAdvisoriesCount: 0
+        },
+        governance: {
+            readinessScore: 0,
+            status: "INSUFFICIENT_CONFIGURATION",
+            verdict: reason
+        },
+        scenarios: [],
+        generatedAt: new Date().toISOString()
+    };
+}
 
-    let ward = wardRes.rows[0];
-    if (!ward) {
-        // Auto-provision WARD-102 if not present
-        const initWard = await pool.query(`
-            INSERT INTO municipal_wards (ward_number, name, zone_name, min_lat, max_lat, min_lng, max_lng)
-            VALUES ('WARD-102', 'Koramangala', 'South Zone', 12.9200, 12.9450, 77.6100, 77.6400)
-            RETURNING id, ward_number, name, zone_name, min_lat, max_lat, min_lng, max_lng;
-        `);
-        ward = initWard.rows[0];
+/**
+ * Retrieves the comprehensive operational summary and readiness metrics for the configured pilot jurisdiction.
+ */
+async function getPilotSummary({ wardNumber = null, wardId = null } = {}) {
+    const normalizedWardNumber = typeof wardNumber === "string" && wardNumber.trim()
+        ? wardNumber.trim()
+        : (process.env.PILOT_WARD_NUMBER ? process.env.PILOT_WARD_NUMBER.trim() : "");
+    const parsedWardId = wardId !== null && wardId !== undefined && wardId !== ""
+        ? Number(wardId)
+        : null;
+
+    if ((!parsedWardId || !Number.isInteger(parsedWardId) || parsedWardId <= 0) && !normalizedWardNumber) {
+        return buildInsufficientPilotSummary(
+            "No pilot ward configured. Provide wardNumber/wardId or set PILOT_WARD_NUMBER to a valid municipal ward."
+        );
     }
 
-    // 2. Retrieve issues in pilot ward (by ward_id or title prefix)
+    // 1. Retrieve target pilot ward from verified municipal_wards data (no auto-creation)
+    const wardRes = parsedWardId && Number.isInteger(parsedWardId) && parsedWardId > 0
+        ? await pool.query(`
+            SELECT id, ward_number, name, zone_name, min_lat, max_lat, min_lng, max_lng
+            FROM municipal_wards
+            WHERE id = $1
+            LIMIT 1;
+        `, [parsedWardId])
+        : await pool.query(`
+            SELECT id, ward_number, name, zone_name, min_lat, max_lat, min_lng, max_lng
+            FROM municipal_wards
+            WHERE ward_number = $1
+            LIMIT 1;
+        `, [normalizedWardNumber]);
+
+    const ward = wardRes.rows[0];
+    if (!ward) {
+        return buildInsufficientPilotSummary(
+            `Configured pilot ward (${parsedWardId || normalizedWardNumber}) was not found in municipal_wards.`
+        );
+    }
+
+    // 2. Retrieve issues strictly scoped to the configured pilot ward
     const issuesRes = await pool.query(`
         SELECT 
             ci.id,
@@ -47,7 +88,7 @@ async function getPilotSummary() {
         FROM civic_issues ci
         LEFT JOIN departments d ON ci.department_id = d.id
         LEFT JOIN categories c ON ci.category = c.code
-        WHERE ci.ward_id = $1 OR ci.title LIKE '[Pilot Koramangala]%'
+        WHERE ci.ward_id = $1
         ORDER BY ci.created_at DESC;
     `, [ward.id]);
 
@@ -94,7 +135,7 @@ async function getPilotSummary() {
             COUNT(CASE WHEN is_satisfied = TRUE THEN 1 END)::int AS satisfied_count
         FROM resolution_feedback rf
         JOIN civic_issues ci ON rf.civic_issue_id = ci.id
-        WHERE ci.ward_id = $1 OR ci.title LIKE '[Pilot Koramangala]%';
+        WHERE ci.ward_id = $1;
     `, [ward.id]);
 
     const feedbackStats = feedbackRes.rows[0];

@@ -154,6 +154,23 @@ if (isProduction && jwtSecret.length < 32) {
     );
 }
 
+const backupEncryptionKey = isProduction
+    ? getRequiredEnv("BACKUP_ENCRYPTION_KEY")
+    : (process.env.BACKUP_ENCRYPTION_KEY?.trim() || null);
+
+if (isProduction) {
+    if (backupEncryptionKey.length < 32) {
+        throw new Error(
+            "BACKUP_ENCRYPTION_KEY must be at least 32 characters in production"
+        );
+    }
+    if (backupEncryptionKey === jwtSecret) {
+        throw new Error(
+            "BACKUP_ENCRYPTION_KEY must be distinct from JWT_SECRET in production"
+        );
+    }
+}
+
 const googleClientId =
     process.env.GOOGLE_CLIENT_ID?.trim() || null;
 
@@ -256,6 +273,10 @@ const config = {
     auth: {
         jwtSecret,
         googleClientId
+    },
+
+    backup: {
+        encryptionKey: backupEncryptionKey
     },
 
     db: databaseConfig,

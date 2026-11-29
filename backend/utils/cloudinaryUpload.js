@@ -1,4 +1,4 @@
-const { cloudinary, isConfigured } = require("../config/cloudinary");
+const cloudinaryConfig = require("../config/cloudinary");
 const AppError = require("./AppError");
 
 /**
@@ -7,7 +7,7 @@ const AppError = require("./AppError");
  * Throws if Cloudinary is not configured.
  */
 async function uploadToCloudinary(buffer, folder = "seefixit/reports") {
-    if (!isConfigured) {
+    if (!cloudinaryConfig.isConfigured) {
         throw new AppError(
             "Image storage is not configured. Contact support.",
             503
@@ -15,7 +15,7 @@ async function uploadToCloudinary(buffer, folder = "seefixit/reports") {
     }
 
     return new Promise((resolve, reject) => {
-        const uploadStream = cloudinary.uploader.upload_stream(
+        const uploadStream = cloudinaryConfig.cloudinary.uploader.upload_stream(
             {
                 folder,
                 resource_type: "image",
@@ -57,4 +57,17 @@ async function uploadToCloudinary(buffer, folder = "seefixit/reports") {
     });
 }
 
-module.exports = { uploadToCloudinary };
+/**
+ * Deletes an uploaded Cloudinary asset (used for rollback cleanup on DB failure).
+ */
+async function deleteFromCloudinary(publicId) {
+    if (!publicId || !cloudinaryConfig.isConfigured) return false;
+    try {
+        await cloudinaryConfig.cloudinary.uploader.destroy(publicId, { resource_type: "image" });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+module.exports = { uploadToCloudinary, deleteFromCloudinary };

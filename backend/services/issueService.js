@@ -354,7 +354,8 @@ async function uploadEvidence(
     civicIssueId,
     userId,
     image,
-    description
+    description,
+    metadata = null
 ) {
 
     const issueQuery = `
@@ -380,9 +381,16 @@ async function uploadEvidence(
             civic_issue_id,
             uploaded_by,
             image,
-            description
+            description,
+            cloudinary_public_id,
+            sha256,
+            mime_type,
+            file_size_bytes,
+            width,
+            height,
+            storage_provider
         )
-        VALUES ($1, $2, $3, $4)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         RETURNING *;
     `;
 
@@ -390,7 +398,14 @@ async function uploadEvidence(
         civicIssueId,
         userId,
         image,
-        description
+        description,
+        metadata?.publicId || null,
+        metadata?.sha256 || null,
+        metadata?.mimeType || null,
+        metadata?.fileSizeBytes || null,
+        metadata?.width || null,
+        metadata?.height || null,
+        metadata?.storageProvider || "legacy"
     ];
 
     const result = await pool.query(

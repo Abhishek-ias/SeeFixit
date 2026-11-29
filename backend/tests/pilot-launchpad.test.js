@@ -13,7 +13,7 @@ const adminToken = jwt.sign(
 );
 
 test("Pilot Launchpad Service: getPilotSummary returns structured operational intelligence", async () => {
-    const summary = await getPilotSummary();
+    const summary = await getPilotSummary({ wardNumber: "WARD-102" });
 
     assert.ok(summary, "Pilot summary must be defined");
     assert.equal(summary.ward.number, "WARD-102");
@@ -42,7 +42,7 @@ test("Pilot Launchpad Service: getPilotSummary returns structured operational in
 });
 
 test("Pilot Launchpad Service: generatePilotReportHtml renders official certificate", async () => {
-    const summary = await getPilotSummary();
+    const summary = await getPilotSummary({ wardNumber: "WARD-102" });
     const html = generatePilotReportHtml(summary);
 
     assert.ok(typeof html === "string");
@@ -56,7 +56,7 @@ test("Pilot Launchpad Service: generatePilotReportHtml renders official certific
 
 test("Pilot Launchpad Routes: GET /api/admin/pilot/summary returns 200 for ADMIN", async () => {
     const res = await request(app)
-        .get("/api/admin/pilot/summary")
+        .get("/api/admin/pilot/summary?wardNumber=WARD-102")
         .set("Authorization", `Bearer ${adminToken}`);
 
     assert.equal(res.status, 200);
@@ -67,7 +67,7 @@ test("Pilot Launchpad Routes: GET /api/admin/pilot/summary returns 200 for ADMIN
 
 test("Pilot Launchpad Routes: GET /api/admin/pilot/report returns text/html certificate", async () => {
     const res = await request(app)
-        .get("/api/admin/pilot/report")
+        .get("/api/admin/pilot/report?wardNumber=WARD-102")
         .set("Authorization", `Bearer ${adminToken}`);
 
     assert.equal(res.status, 200);

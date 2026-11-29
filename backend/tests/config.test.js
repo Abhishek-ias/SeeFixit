@@ -37,6 +37,7 @@ function runConfig(overrides = {}, removeVariables = []) {
         DB_PORT: "5432",
 
         JWT_SECRET: "test-secret-with-at-least-32-characters",
+        BACKUP_ENCRYPTION_KEY: "test-backup-key-with-at-least-32-chars",
         GOOGLE_CLIENT_ID: "test-google-client-id.apps.googleusercontent.com",
         PORT: "5000",
 

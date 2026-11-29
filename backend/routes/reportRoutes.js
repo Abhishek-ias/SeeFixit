@@ -10,6 +10,7 @@ const requireDepartmentScope = require("../middleware/requireDepartmentScope");
 const validate = require("../middleware/validate");
 const validateId = require("../middleware/validateId");
 const uploadReportImage = require("../middleware/reportImageUpload");
+const uploadEvidenceImage = require("../middleware/evidenceImageUpload");
 const reportUploadLimiter = require("../middleware/reportUploadLimiter");
 const { getMetricsSummary } = require("../services/metricsService");
 
@@ -166,7 +167,7 @@ const {
 } = require("../validation/reportValidation");
 
 const { processReportImage } = require("../services/reportImageProcessor");
-const { uploadToCloudinary } = require("../utils/cloudinaryUpload");
+const { uploadToCloudinary, deleteFromCloudinary } = require("../utils/cloudinaryUpload");
 const { isConfigured: cloudinaryConfigured } = require("../config/cloudinary");
 
 const AppError = require("../utils/AppError");
@@ -1480,28 +1481,57 @@ router.post(
     requireRole("ADMIN", "SUPERVISOR", "OFFICER"),
     requireDepartmentScope(),
     validateId,
-    validate(uploadEvidenceSchema),
+    uploadEvidenceImage,
     async (req, res, next) => {
+        let uploadedPublicId = null;
 
         try {
-
-            const civicIssueId =
-                req.params.id;
+            const civicIssueId = req.params.id;
             await assertIssueInDepartmentScope(civicIssueId, req.userDepartmentIds);
 
-            const {
-                image,
-                description
-            } = req.body;
+            const { error, value } = uploadEvidenceSchema.validate(
+                {
+                    image: req.file ? "multipart-upload" : req.body?.image,
+                    description: req.body?.description
+                },
+                { abortEarly: false, stripUnknown: true }
+            );
 
+            if (error) {
+                return res.status(400).json({
+                    success: false,
+                    error: "Validation failed",
+                    message: "Validation failed",
+                    details: error.details.map((d) => d.message)
+                });
+            }
+
+            let imageValue = value.image;
+            let evidenceMeta = null;
+
+            if (req.file) {
+                const processed = await processReportImage(req.file);
+                const uploaded = await uploadToCloudinary(processed.buffer, "seefixit/evidence");
+                uploadedPublicId = uploaded.publicId;
+                imageValue = uploaded.secureUrl;
+                evidenceMeta = {
+                    publicId: uploaded.publicId,
+                    sha256: processed.sha256,
+                    mimeType: processed.mimeType,
+                    fileSizeBytes: processed.fileSizeBytes,
+                    width: uploaded.width || processed.width,
+                    height: uploaded.height || processed.height,
+                    storageProvider: "cloudinary"
+                };
+            }
 
             const evidence = await uploadEvidence(
                 civicIssueId,
                 req.user.userId,
-                image,
-                description
+                imageValue,
+                value.description,
+                evidenceMeta
             );
-
 
             return sendSuccess(
                 res,
@@ -1509,15 +1539,12 @@ router.post(
                 "Evidence uploaded successfully",
                 evidence
             );
-
-        }
-
-        catch (error) {
-
+        } catch (error) {
+            if (uploadedPublicId) {
+                await deleteFromCloudinary(uploadedPublicId);
+            }
             next(error);
-
         }
-
     }
 );
 
@@ -2264,7 +2291,10 @@ router.get(
     requireRole("ADMIN"),
     async (req, res, next) => {
         try {
-            const summary = await getPilotSummary();
+            const summary = await getPilotSummary({
+                wardNumber: req.query.wardNumber,
+                wardId: req.query.wardId
+            });
             return sendSuccess(res, 200, "Pilot operational summary retrieved", summary);
         } catch (err) {
             next(err);
@@ -2278,7 +2308,13 @@ router.get(
     requireRole("ADMIN"),
     async (req, res, next) => {
         try {
-            const summary = await getPilotSummary();
+            const summary = await getPilotSummary({
+                wardNumber: req.query.wardNumber,
+                wardId: req.query.wardId
+            });
+            if (!summary.ward) {
+                return sendError(res, 400, summary.governance.verdict);
+            }
             const html = generatePilotReportHtml(summary);
             res.setHeader("Content-Type", "text/html; charset=utf-8");
             return res.status(200).send(html);
@@ -2294,6 +2330,13 @@ router.post(
     requireRole("ADMIN"),
     async (req, res, next) => {
         try {
+            if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "true") {
+                return sendError(
+                    res,
+                    403,
+                    "Demo pilot seeding is disabled in production unless ALLOW_DEMO_SEED=true"
+                );
+            }
             const result = await seedPilotWard({
                 force: req.body?.force === true
             });

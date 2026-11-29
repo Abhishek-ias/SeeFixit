@@ -78,6 +78,7 @@ jobs:
           DB_NAME: seefixit_test_db
           DB_SSL: "false"
           JWT_SECRET: ci_test_jwt_secret_key_12345_secure
+          BACKUP_ENCRYPTION_KEY: ci_test_backup_encryption_key_98765_secure
           NODE_ENV: test
         run: node backend/db/autoMigrate.js
 
@@ -91,5 +92,6 @@ jobs:
           DB_NAME: seefixit_test_db
           DB_SSL: "false"
           JWT_SECRET: ci_test_jwt_secret_key_12345_secure
+          BACKUP_ENCRYPTION_KEY: ci_test_backup_encryption_key_98765_secure
           NODE_ENV: test
         run: node --test backend/tests/*.test.js

@@ -65,8 +65,11 @@ before(async () => {
 });
 
 after(async () => {
+    if (roadIssueId) {
+        await pool.query("DELETE FROM reports WHERE civic_issue_id = $1;", [roadIssueId]);
+        await pool.query("DELETE FROM civic_issues WHERE id = $1;", [roadIssueId]);
+    }
     if (testReportId) await pool.query("DELETE FROM reports WHERE id = $1;", [testReportId]);
-    if (roadIssueId) await pool.query("DELETE FROM civic_issues WHERE id = $1;", [roadIssueId]);
     if (createdEmails.length > 0) {
         await pool.query("DELETE FROM users WHERE email = ANY($1);", [createdEmails]);
     }

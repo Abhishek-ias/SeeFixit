@@ -8,8 +8,34 @@ const AppError = require("../utils/AppError");
 const BACKUP_DIR = path.resolve(__dirname, "../backups");
 
 function getEncryptionKey() {
-    const raw = process.env.BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET || "seefixit-local-dev-backup-key";
-    return crypto.createHash("sha256").update(raw, "utf8").digest();
+    const isProd = process.env.NODE_ENV === "production";
+    const configured = process.env.BACKUP_ENCRYPTION_KEY?.trim();
+
+    if (isProd) {
+        if (!configured || configured.length < 32) {
+            throw new AppError("BACKUP_ENCRYPTION_KEY must be configured (>= 32 chars) in production", 500);
+        }
+        if (process.env.JWT_SECRET && configured === process.env.JWT_SECRET.trim()) {
+            throw new AppError("BACKUP_ENCRYPTION_KEY must be distinct from JWT_SECRET in production", 500);
+        }
+        return crypto.createHash("sha256").update(configured, "utf8").digest();
+    }
+
+    if (configured !== undefined && configured.length < 16) {
+        throw new AppError("BACKUP_ENCRYPTION_KEY must be at least 16 characters", 400);
+    }
+
+    const nonProdKey = configured || "seefixit-nonprod-test-backup-key-32c";
+    return crypto.createHash("sha256").update(nonProdKey, "utf8").digest();
+}
+
+function getLegacyFallbackKeys() {
+    const candidates = [
+        process.env.LEGACY_BACKUP_ENCRYPTION_KEY?.trim(),
+        process.env.JWT_SECRET?.trim(),
+        process.env.NODE_ENV !== "production" ? "seefixit-local-dev-backup-key" : null
+    ].filter(Boolean);
+    return candidates.map((k) => crypto.createHash("sha256").update(k, "utf8").digest());
 }
 
 function encryptSnapshotPayload(plaintext) {
@@ -19,6 +45,7 @@ function encryptSnapshotPayload(plaintext) {
     const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
     const authTag = cipher.getAuthTag();
     return {
+        keyVersion: "v2-dedicated",
         algorithm: "aes-256-gcm",
         iv: iv.toString("hex"),
         authTag: authTag.toString("hex"),
@@ -26,8 +53,7 @@ function encryptSnapshotPayload(plaintext) {
     };
 }
 
-function decryptSnapshotPayload(envelope) {
-    const key = getEncryptionKey();
+function tryDecryptWithKey(envelope, key) {
     const iv = Buffer.from(envelope.iv, "hex");
     const authTag = Buffer.from(envelope.authTag, "hex");
     const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
@@ -37,6 +63,25 @@ function decryptSnapshotPayload(envelope) {
         decipher.final()
     ]);
     return decrypted.toString("utf8");
+}
+
+function decryptSnapshotPayload(envelope) {
+    const primaryKey = getEncryptionKey();
+    try {
+        return tryDecryptWithKey(envelope, primaryKey);
+    } catch (primaryErr) {
+        // Legacy snapshots encrypted before Phase 14 (without keyVersion === 'v2-dedicated')
+        if (envelope.keyVersion !== "v2-dedicated") {
+            for (const legacyKey of getLegacyFallbackKeys()) {
+                try {
+                    return tryDecryptWithKey(envelope, legacyKey);
+                } catch {
+                    // try next legacy key
+                }
+            }
+        }
+        throw primaryErr;
+    }
 }
 
 function ensureBackupDirectory() {
@@ -340,6 +385,8 @@ function getDisasterRecoveryOverview() {
 }
 
 module.exports = {
+    encryptSnapshotPayload,
+    decryptSnapshotPayload,
     createBackupSnapshot,
     listBackupSnapshots,
     verifySnapshotIntegrity,
