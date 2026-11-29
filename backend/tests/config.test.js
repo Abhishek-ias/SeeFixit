@@ -162,7 +162,8 @@ test("production requires FRONTEND_ORIGIN", () => {
 
     const result = runConfig(
         {
-            NODE_ENV: "production"
+            NODE_ENV: "production",
+            DB_SSL: "true"
         },
         ["FRONTEND_ORIGIN"]
     );
@@ -184,7 +185,8 @@ test("production rejects HTTP frontend origins", () => {
 
     const result = runConfig({
         NODE_ENV: "production",
-        FRONTEND_ORIGIN: "http://localhost:5173"
+        FRONTEND_ORIGIN: "http://localhost:5173",
+        DB_SSL: "true"
     });
 
     assert.notEqual(result.status, 0);
@@ -205,7 +207,8 @@ test("production rejects JWT secrets shorter than 32 characters", () => {
     const result = runConfig({
         NODE_ENV: "production",
         FRONTEND_ORIGIN: "https://seefixit.example.com",
-        JWT_SECRET: "short-secret"
+        JWT_SECRET: "short-secret",
+        DB_SSL: "true"
     });
 
     assert.notEqual(result.status, 0);

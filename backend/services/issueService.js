@@ -1493,9 +1493,17 @@ async function getAdminStats({ departmentIds = null } = {}) {
     const totalsResult = await pool.query(`
         SELECT
             (SELECT COUNT(*)::int FROM civic_issues ${deptFilter}) AS total_issues,
-            (SELECT COUNT(*)::int FROM reports) AS total_reports,
-            (SELECT COUNT(*)::int FROM users WHERE role = 'CITIZEN') AS total_citizens,
-            (SELECT COUNT(*)::int FROM users WHERE role IN ('ADMIN', 'SUPERVISOR', 'OFFICER')) AS total_officers,
+            (
+                SELECT COUNT(*)::int
+                FROM reports r
+                ${isScoped ? "JOIN civic_issues ci ON r.civic_issue_id = ci.id WHERE ci.department_id = ANY($1)" : ""}
+            ) AS total_reports,
+            ${isScoped
+                ? "NULL::int AS total_citizens,"
+                : "(SELECT COUNT(*)::int FROM users WHERE role = 'CITIZEN') AS total_citizens,"}
+            ${isScoped
+                ? "(SELECT COUNT(DISTINCT dm.user_id)::int FROM department_members dm WHERE dm.department_id = ANY($1)) AS total_officers,"
+                : "(SELECT COUNT(*)::int FROM users WHERE role IN ('ADMIN', 'SUPERVISOR', 'OFFICER')) AS total_officers,"}
             (SELECT COUNT(*)::int FROM civic_issues WHERE status = 'RESOLVED' ${deptFilterAnd}) AS resolved_issues,
             (SELECT COUNT(*)::int FROM civic_issues WHERE status IN ('OPEN', 'IN_PROGRESS', 'REOPENED') ${deptFilterAnd}) AS active_issues;
     `, params);
@@ -1508,16 +1516,18 @@ async function getAdminStats({ departmentIds = null } = {}) {
             COUNT(CASE WHEN ci.status NOT IN ('RESOLVED', 'REJECTED') AND (NOW() - ci.created_at) <= (COALESCE(c.sla_hours, 72) || ' hours')::interval THEN 1 END)::int AS on_schedule,
             ROUND(AVG(CASE WHEN ci.status = 'RESOLVED' THEN EXTRACT(EPOCH FROM (ci.resolved_at - ci.created_at)) / 3600 END)::numeric, 1) AS avg_resolution_hours
         FROM civic_issues ci
-        LEFT JOIN categories c ON ci.category = c.code;
-    `);
+        LEFT JOIN categories c ON ci.category = c.code
+        ${isScoped ? "WHERE ci.department_id = ANY($1)" : ""};
+    `, params);
 
     const satisfactionResult = await pool.query(`
         SELECT
-            ROUND(AVG(rating), 2) AS average_rating,
+            ROUND(AVG(rf.rating), 2) AS average_rating,
             COUNT(*)::int AS total_reviews,
-            ROUND((COUNT(CASE WHEN is_satisfied = TRUE THEN 1 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 1) AS satisfaction_rate_percent
-        FROM resolution_feedback;
-    `);
+            ROUND((COUNT(CASE WHEN rf.is_satisfied = TRUE THEN 1 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 1) AS satisfaction_rate_percent
+        FROM resolution_feedback rf
+        ${isScoped ? "JOIN civic_issues ci ON rf.civic_issue_id = ci.id WHERE ci.department_id = ANY($1)" : ""};
+    `, params);
 
     return {
         totals: totalsResult.rows[0],

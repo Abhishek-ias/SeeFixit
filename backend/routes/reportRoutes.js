@@ -606,7 +606,11 @@ router.get(
     validateId,
     async (req, res, next) => {
         try {
+            const access = await resolveIssueReadAccess(req.params.id, req.user);
             const briefing = await getIssueIncidentBriefing(req.params.id);
+            if (access.tier === "CITIZEN_NON_OWNER") {
+                briefing.communityExcerpts = [];
+            }
             return sendSuccess(res, 200, "Incident briefing generated successfully", briefing);
         } catch (error) {
             next(error);
@@ -880,6 +884,81 @@ router.get(
 // AUTHENTICATED USERS
 // ======================================================
 
+async function resolveIssueReadAccess(issueId, user) {
+    if (!user) {
+        const err = new Error("Authentication required");
+        err.statusCode = 401;
+        throw err;
+    }
+
+    if (user.role === "ADMIN") {
+        return { tier: "ADMIN" };
+    }
+
+    const issueRes = await pool.query(
+        "SELECT id, department_id FROM civic_issues WHERE id = $1 LIMIT 1;",
+        [issueId]
+    );
+    if (issueRes.rows.length === 0) {
+        return { tier: "NOT_FOUND" }; // Let service throw standard 404
+    }
+
+    const issue = issueRes.rows[0];
+
+    if (user.role === "OFFICER" || user.role === "SUPERVISOR") {
+        const deptRes = await pool.query(
+            "SELECT department_id FROM department_members WHERE user_id = $1;",
+            [user.userId]
+        );
+        const deptIds = deptRes.rows.map((r) => r.department_id);
+        if (!deptIds.includes(issue.department_id)) {
+            const err = new Error("Access denied: issue belongs to a different department");
+            err.statusCode = 403;
+            throw err;
+        }
+        return { tier: "STAFF" };
+    }
+
+    // CITIZEN: verify caller submitted at least one report linked to this civic issue
+    const ownerRes = await pool.query(
+        "SELECT 1 FROM reports WHERE civic_issue_id = $1 AND user_id = $2 LIMIT 1;",
+        [issueId, user.userId]
+    );
+    if (ownerRes.rows.length > 0) {
+        return { tier: "CITIZEN_OWNER" };
+    }
+
+    return { tier: "CITIZEN_NON_OWNER" };
+}
+
+function redactIssueDetailsForCitizen(details, userId) {
+    if (!details || !details.issue) return details;
+    const {
+        remediation_cost: _cost,
+        remediation_notes: _notes,
+        ...safeIssue
+    } = details.issue;
+
+    return {
+        ...details,
+        issue: safeIssue,
+        // Expose only the requesting citizen's own reports
+        reports: Array.isArray(details.reports)
+            ? details.reports.filter((r) => Number(r.user_id) === Number(userId))
+            : [],
+        // Strip internal staff assignments, officer emails & internal audit logs
+        assignments: [],
+        auditLogs: [],
+        aiAssessment: details.aiAssessment
+            ? {
+                predicted_category: details.aiAssessment.predicted_category,
+                predicted_severity: details.aiAssessment.predicted_severity,
+                recommended_department: details.aiAssessment.recommended_department
+            }
+            : null
+    };
+}
+
 router.get(
     "/issues/:id",
     authenticateToken,
@@ -889,18 +968,28 @@ router.get(
         try {
 
             const issueId = req.params.id;
+            const access = await resolveIssueReadAccess(issueId, req.user);
 
+            if (access.tier === "CITIZEN_NON_OWNER") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Access denied: you can only view internal details for issues you reported"
+                });
+            }
 
             const issueDetails = await getIssueDetails(
                 issueId
             );
 
+            const payload = access.tier === "CITIZEN_OWNER"
+                ? redactIssueDetailsForCitizen(issueDetails, req.user.userId)
+                : issueDetails;
 
             return sendSuccess(
                 res,
                 200,
                 "Issue details fetched successfully",
-                issueDetails
+                payload
             );
 
         }
@@ -1344,7 +1433,13 @@ router.get(
         try {
 
             const issueId = req.params.id;
-
+            const access = await resolveIssueReadAccess(issueId, req.user);
+            if (access.tier === "CITIZEN_NON_OWNER") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Access denied: use /api/public/issues/:id for public timeline tracking"
+                });
+            }
 
             const history = await getIssueHistory(issueId);
 
@@ -1442,7 +1537,13 @@ router.get(
         try {
 
             const issueId = req.params.id;
-
+            const access = await resolveIssueReadAccess(issueId, req.user);
+            if (access.tier === "CITIZEN_NON_OWNER") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Access denied: you can only view internal evidence for issues you reported"
+                });
+            }
 
             const evidence = await getIssueEvidence(issueId);
 
