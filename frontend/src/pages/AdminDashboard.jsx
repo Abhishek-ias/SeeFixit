@@ -91,7 +91,18 @@ function AdminDashboard({ token, user, onAuthRequired }) {
 
   // Pilot launchpad state
   const [pilotSummary, setPilotSummary] = useState(null)
+  const [pilotChecklist, setPilotChecklist] = useState(null)
+  const [pilotCalibration, setPilotCalibration] = useState(null)
   const [pilotLoading, setPilotLoading] = useState(false)
+  const [officerForm, setOfficerForm] = useState({
+    name: '',
+    email: '',
+    departmentName: 'Road Department',
+    memberRole: 'OFFICER',
+  })
+  const [provisioningOfficer, setProvisioningOfficer] = useState(false)
+  const [importingGeoJson, setImportingGeoJson] = useState(false)
+  const [geoJsonResult, setGeoJsonResult] = useState(null)
 
   // Diagnostic Drill State (Day 109)
   const [diagnosticReport, setDiagnosticReport] = useState(null)
@@ -364,19 +375,68 @@ function AdminDashboard({ token, user, onAuthRequired }) {
     }
   }
 
-  // Load pilot operational summary
+  // Load pilot operational summary, readiness checklist & calibration telemetry
   const loadPilotSummary = useCallback(async () => {
     if (!token) return
     setPilotLoading(true)
     try {
-      const res = await adminApi.getPilotSummary(token)
-      if (res?.data) setPilotSummary(res.data)
+      const [sumRes, chkRes, calRes] = await Promise.allSettled([
+        adminApi.getPilotSummary(token),
+        adminApi.getPilotChecklist(token),
+        adminApi.getPilotCalibration(token),
+      ])
+      if (sumRes.status === 'fulfilled' && sumRes.value?.data) setPilotSummary(sumRes.value.data)
+      if (chkRes.status === 'fulfilled' && chkRes.value?.data) setPilotChecklist(chkRes.value.data)
+      if (calRes.status === 'fulfilled' && calRes.value?.data) setPilotCalibration(calRes.value.data)
     } catch (err) {
       console.error('Failed to load pilot summary:', err)
     } finally {
       setPilotLoading(false)
     }
   }, [token])
+
+  // Bulk-provision a pilot department officer (Day 114/115)
+  async function handleProvisionOfficer(e) {
+    e.preventDefault()
+    if (!token) return
+    setProvisioningOfficer(true)
+    try {
+      const res = await adminApi.provisionPilotOfficers([officerForm], token)
+      const data = res?.data
+      setNotice(
+        `Officer provisioned (${data?.provisionedCount || 0} created, ${data?.updatedCount || 0} updated).`
+      )
+      setOfficerForm({ name: '', email: '', departmentName: 'Road Department', memberRole: 'OFFICER' })
+      await loadPilotSummary()
+    } catch (err) {
+      setError(err.message || 'Failed to provision pilot officer.')
+    } finally {
+      setProvisioningOfficer(false)
+    }
+  }
+
+  // Upload and import municipal ward GeoJSON boundaries (Day 113/115)
+  async function handleImportWardGeoJson(e) {
+    const file = e.target.files?.[0]
+    if (!file || !token) return
+    setImportingGeoJson(true)
+    setGeoJsonResult(null)
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text)
+      const res = await adminApi.importWardsGeoJson(parsed, token)
+      setGeoJsonResult(res?.data || null)
+      setNotice(
+        `Ward GeoJSON imported: ${res?.data?.importedCount || 0} new, ${res?.data?.updatedCount || 0} updated.`
+      )
+      await loadPilotSummary()
+    } catch (err) {
+      setError(err.message || 'Invalid GeoJSON file or import failed.')
+    } finally {
+      setImportingGeoJson(false)
+      e.target.value = ''
+    }
+  }
 
   // Trigger pilot ward re-seeding
   async function handleSeedPilot(force = false) {
@@ -2069,6 +2129,123 @@ function AdminDashboard({ token, user, onAuthRequired }) {
                 ))}
               </tbody>
             </table>
+          </div>
+
+          {/* Pilot Readiness Checklist & Calibration Telemetry (Day 114/115) */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem', marginTop: '1.25rem' }}>
+            <div className="pilot-scenarios-card" style={{ marginTop: 0 }}>
+              <h4>
+                ✅ Pilot Readiness Checklist{' '}
+                {pilotChecklist && (
+                  <span className={`badge ${pilotChecklist.isPilotReady ? 'badge-success' : 'badge-warning'}`}>
+                    {pilotChecklist.readinessPercent}% ({pilotChecklist.passedGates}/{pilotChecklist.totalGates})
+                  </span>
+                )}
+              </h4>
+              <ul style={{ listStyle: 'none', padding: 0, margin: '0.75rem 0 0', display: 'grid', gap: '0.5rem' }}>
+                {(pilotChecklist?.checks || []).map((chk) => (
+                  <li key={chk.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem' }}>
+                    <span>{chk.passed ? '🟢' : '🟡'} {chk.label}</span>
+                    <strong>{chk.value}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="pilot-scenarios-card" style={{ marginTop: 0 }}>
+              <h4>📐 Pilot Calibration Telemetry</h4>
+              <div className="metrics-tiles-grid" style={{ marginTop: '0.75rem', gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                <div className="metric-tile">
+                  <div className="metric-tile-label">AI Accuracy</div>
+                  <div className="metric-tile-value">{pilotCalibration?.aiAccuracy?.accuracyPercent ?? 100}%</div>
+                  <div className="metric-tile-sub">{pilotCalibration?.aiAccuracy?.totalFeedback || 0} audits</div>
+                </div>
+                <div className="metric-tile">
+                  <div className="metric-tile-label">Duplicate Recall</div>
+                  <div className="metric-tile-value">{pilotCalibration?.duplicateConsolidation?.consolidationRatePercent ?? 0}%</div>
+                  <div className="metric-tile-sub">{pilotCalibration?.duplicateConsolidation?.consolidatedReports || 0} merged</div>
+                </div>
+                <div className="metric-tile">
+                  <div className="metric-tile-label">SLA Adherence</div>
+                  <div className="metric-tile-value">{pilotCalibration?.slaAdherence?.adherencePercent ?? 100}%</div>
+                  <div className="metric-tile-sub">{pilotCalibration?.slaAdherence?.withinSla || 0} on time</div>
+                </div>
+                <div className="metric-tile">
+                  <div className="metric-tile-label">Ward Coverage</div>
+                  <div className="metric-tile-value">{pilotCalibration?.wardCoverage?.coveragePercent ?? 100}%</div>
+                  <div className="metric-tile-sub">{pilotCalibration?.wardCoverage?.mappedToSpecificWard || 0} mapped</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Officer Provisioning & GeoJSON Ward Boundary Importer (Day 113-115) */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem', marginTop: '1.25rem' }}>
+            <div className="pilot-scenarios-card" style={{ marginTop: 0 }}>
+              <h4>👮 Provision Department Officer</h4>
+              <form onSubmit={handleProvisionOfficer} style={{ display: 'grid', gap: '0.6rem', marginTop: '0.75rem' }}>
+                <input
+                  type="text"
+                  required
+                  placeholder="Officer full name"
+                  value={officerForm.name}
+                  onChange={(e) => setOfficerForm({ ...officerForm, name: e.target.value })}
+                />
+                <input
+                  type="email"
+                  required
+                  placeholder="officer@municipality.gov"
+                  value={officerForm.email}
+                  onChange={(e) => setOfficerForm({ ...officerForm, email: e.target.value })}
+                />
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <select
+                    value={officerForm.departmentName}
+                    onChange={(e) => setOfficerForm({ ...officerForm, departmentName: e.target.value })}
+                    style={{ flex: 1 }}
+                  >
+                    <option value="Road Department">Road Department</option>
+                    <option value="Sanitation Department">Sanitation Department</option>
+                    <option value="Water Department">Water Department</option>
+                    <option value="Street Lighting Department">Street Lighting Department</option>
+                  </select>
+                  <select
+                    value={officerForm.memberRole}
+                    onChange={(e) => setOfficerForm({ ...officerForm, memberRole: e.target.value })}
+                  >
+                    <option value="OFFICER">OFFICER</option>
+                    <option value="HEAD">HEAD</option>
+                  </select>
+                </div>
+                <button type="submit" className="export-btn" disabled={provisioningOfficer}>
+                  {provisioningOfficer ? 'Provisioning…' : '➕ Provision Officer'}
+                </button>
+              </form>
+            </div>
+
+            <div className="pilot-scenarios-card" style={{ marginTop: 0 }}>
+              <h4>🗺️ Import Ward Boundaries (GeoJSON)</h4>
+              <p style={{ fontSize: '0.85rem', margin: '0.5rem 0 0.75rem', opacity: 0.85 }}>
+                Upload an RFC 7946 GeoJSON <code>FeatureCollection</code> (Polygon / MultiPolygon) to upsert wards and re-assign unmapped grievances.
+              </p>
+              <label className="export-btn" style={{ display: 'inline-block', cursor: 'pointer' }}>
+                {importingGeoJson ? 'Importing GeoJSON…' : '📂 Upload .geojson / .json'}
+                <input
+                  type="file"
+                  accept=".geojson,.json,application/geo+json,application/json"
+                  onChange={handleImportWardGeoJson}
+                  disabled={importingGeoJson}
+                  style={{ display: 'none' }}
+                />
+              </label>
+              {geoJsonResult && (
+                <p style={{ fontSize: '0.84rem', marginTop: '0.75rem' }}>
+                  Imported: <strong>{geoJsonResult.importedCount}</strong> &bull; Updated:{' '}
+                  <strong>{geoJsonResult.updatedCount}</strong> &bull; Re-assigned:{' '}
+                  <strong>{geoJsonResult.reassignedIssuesCount}</strong>
+                </p>
+              )}
+            </div>
           </div>
         </div>
       ) : activeView === 'contractors' ? (
