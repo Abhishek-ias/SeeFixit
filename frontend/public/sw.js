@@ -4,7 +4,7 @@
 //   • API reads          → Network-First with 5s timeout, fallback to stale cache
 //   • API mutations      → Network-only, queue on failure via Background Sync
 
-const SW_VERSION = 'seefixit-sw-v1';
+const SW_VERSION = 'seefixit-sw-v2';
 const SHELL_CACHE = `${SW_VERSION}-shell`;
 const API_CACHE   = `${SW_VERSION}-api`;
 const SYNC_TAG    = 'seefixit-report-sync';
@@ -52,6 +52,16 @@ self.addEventListener('fetch', (event) => {
   // Skip non-GET mutations (POST/PATCH/DELETE) – these go to Background Sync queue
   // We only handle them in the sync event
   if (request.method !== 'GET') return;
+
+  // Never cache Vite dev-server / HMR / source module requests
+  if (
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.includes('node_modules/.vite') ||
+    url.searchParams.has('t')
+  ) {
+    return;
+  }
 
   // API read requests → Network-first with 5-second timeout, then stale cache
   if (url.pathname.startsWith('/api/')) {

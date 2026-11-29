@@ -1,0 +1,238 @@
+/* ── Clean Interactive Civic Issue Explorer ─────────────────────────────── */
+
+#categories.section {
+  padding-top: 64px;
+  padding-bottom: 64px;
+}
+
+#categories .section-heading {
+  margin-bottom: 24px;
+}
+
+.explorer-selector-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.explorer-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #dfece7;
+  background: #ffffff;
+  color: #173b42;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.explorer-tab:hover {
+  transform: translateY(-2px);
+  border-color: #087e72;
+  background: #f3fbf8;
+  box-shadow: 0 8px 20px rgba(8, 126, 114, 0.08);
+}
+
+.explorer-tab:focus-visible {
+  outline: 2px solid #087e72;
+  outline-offset: 2px;
+}
+
+.explorer-tab.is-selected {
+  border-color: #087e72;
+  background: #edf7f3;
+  box-shadow: 0 8px 22px rgba(8, 126, 114, 0.12);
+}
+
+.explorer-tab-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.explorer-tab:hover .explorer-tab-icon,
+.explorer-tab.is-selected .explorer-tab-icon {
+  transform: scale(1.1);
+}
+
+.explorer-tab-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explorer-tab-arrow {
+  color: #087e72;
+  font-size: 14px;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.explorer-tab:hover .explorer-tab-arrow,
+.explorer-tab.is-selected .explorer-tab-arrow {
+  transform: translate(2px, -2px);
+}
+
+/* Main 2-Column Panel: Left 3D Scene, Right Concise Info */
+.explorer-panel {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 24px;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #dfece7;
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: 0 16px 40px rgba(23, 59, 66, 0.06);
+}
+
+.explorer-stage {
+  height: 340px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #f6fbf9 0%, #e4f3ec 100%);
+  border: 1px solid #d5ebe2;
+  transition: background 0.4s ease;
+}
+
+.explorer-stage.is-evening {
+  background: radial-gradient(circle at 50% 30%, #1e293b 0%, #0f172a 100%);
+  border-color: #334155;
+}
+
+.explorer-canvas-host,
+.explorer-canvas-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.explorer-fallback {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #173b42;
+}
+
+/* Right Info Area */
+.explorer-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.explorer-info h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 750;
+  color: #173b42;
+}
+
+.explorer-desc {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: #52676d;
+}
+
+.explorer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.explorer-chip {
+  border: 1px solid #cfe4dc;
+  background: #f7fcfa;
+  color: #173b42;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.explorer-chip:hover {
+  border-color: #087e72;
+  background: #edf7f3;
+}
+
+.explorer-chip:focus-visible {
+  outline: 2px solid #087e72;
+  outline-offset: 2px;
+}
+
+.explorer-chip.is-active {
+  background: #087e72;
+  border-color: #087e72;
+  color: #ffffff;
+}
+
+.explorer-report-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* Tablet & Mobile */
+@media (max-width: 900px) {
+  .explorer-selector-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .explorer-panel {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding: 16px;
+  }
+
+  .explorer-stage {
+    height: 260px;
+  }
+}
+
+@media (max-width: 600px) {
+  .explorer-selector-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .explorer-stage {
+    height: 230px;
+  }
+
+  .explorer-report-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explorer-tab,
+  .explorer-tab-icon,
+  .explorer-tab-arrow,
+  .explorer-chip {
+    transition: none !important;
+  }
+}

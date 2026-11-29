@@ -35,11 +35,17 @@ function validateField(field, value) {
   return ''
 }
 
-function ReportForm({ token, onClose, onReportCreated }) {
+function ReportForm({
+  token,
+  onClose,
+  onReportCreated,
+  initialCategory = 'ROAD',
+  initialTitle = '',
+}) {
   const [formData, setFormData] = useState({
-    title: '',
+    title: initialTitle,
     description: '',
-    category: 'ROAD',
+    category: initialCategory || 'ROAD',
   })
 
   const [location, setLocation] = useState({ latitude: '', longitude: '' })

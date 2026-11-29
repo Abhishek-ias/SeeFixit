@@ -246,6 +246,7 @@ function MapView() {
     if (!showWards || !wardsGeoJson || !wardsGeoJson.features) return
 
     const geoJsonLayer = L.geoJSON(wardsGeoJson, {
+      filter: (feature) => feature?.properties?.wardNumber !== 'WARD-100',
       style: (feature) => {
         const tier = feature?.properties?.healthTier || 'OPTIMAL'
         const colors = {
@@ -403,10 +404,10 @@ function MapView() {
           : '#d97706'
 
       const circle = L.circle([h.center.latitude, h.center.longitude], {
-        radius: h.radiusMeters,
+        radius: Math.min(Number(h.radiusMeters) || 250, 500),
         color: riskColor,
         fillColor: riskColor,
-        fillOpacity: 0.18,
+        fillOpacity: 0.14,
         weight: 2,
         dashArray: '5, 5',
       })
@@ -601,7 +602,7 @@ function MapView() {
             className={`map-toggle-btn wards-btn ${showWards ? 'active' : ''}`}
             title="Toggle municipal ward boundaries"
           >
-            🌐 Wards ({wardsGeoJson?.features?.length || 0})
+            🌐 Wards ({wardsGeoJson?.features?.filter((f) => f?.properties?.wardNumber !== 'WARD-100').length || 0})
           </button>
 
           <button

@@ -1,0 +1,149 @@
+/* ── 3D Miniature Neighbourhood Card ────────────────────────────────────── */
+
+.hero-visual,
+.ln3d-card,
+.ln3d-viewport-wrap {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.ln3d-card {
+  padding: 16px;
+  border-radius: 20px;
+}
+
+.ln3d-viewport-wrap {
+  position: relative;
+  width: 100%;
+  height: 340px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #f6fbf9 0%, #e4f3ec 100%);
+  border: 1px solid #d5ebe2;
+}
+
+.ln3d-canvas-host {
+  width: 100%;
+  height: 100%;
+}
+
+.ln3d-canvas-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+.ln3d-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  padding: 20px;
+  color: #173b42;
+}
+
+.ln3d-fallback span {
+  font-size: 13px;
+  color: #52676d;
+}
+
+/* Floating Status Label inside 3D Viewport */
+.ln3d-status-pill {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid #d5ebe2;
+  box-shadow: 0 6px 18px rgba(15, 65, 58, 0.10);
+  font-size: 12px;
+  font-weight: 600;
+  color: #173b42;
+  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+  pointer-events: none;
+}
+
+.ln3d-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #087e72;
+  flex-shrink: 0;
+}
+
+.ln3d-status-pill.is-success {
+  background: rgba(8, 126, 114, 0.95);
+  border-color: #087e72;
+  color: #ffffff;
+}
+
+.ln3d-status-pill.is-success .ln3d-status-dot {
+  background: #6ee7b7;
+}
+
+/* Minimal Three-Item Selector Below the 3D Scene */
+.ln3d-controls {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+  padding: 4px;
+  background: #edf7f3;
+  border: 1px solid #d5ebe2;
+  border-radius: 12px;
+}
+
+.ln3d-selector {
+  border: none;
+  background: transparent;
+  color: #4b6369;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+  white-space: nowrap;
+}
+
+.ln3d-selector:hover {
+  color: #087e72;
+}
+
+.ln3d-selector.is-active {
+  background: #087e72;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(8, 126, 114, 0.24);
+}
+
+@media (max-width: 600px) {
+  .ln3d-card {
+    padding: 12px;
+  }
+
+  .ln3d-viewport-wrap {
+    height: 270px;
+  }
+
+  .ln3d-status-pill {
+    font-size: 11px;
+    padding: 6px 10px;
+  }
+
+  .ln3d-selector {
+    font-size: 11.5px;
+    padding: 7px 6px;
+  }
+}

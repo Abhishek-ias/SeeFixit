@@ -19,17 +19,12 @@ import PublicTracker from './pages/PublicTracker'
 import NotificationBell from './components/NotificationBell'
 import AdvisoryBanner from './components/AdvisoryBanner'
 import PwaBanner from './components/PwaBanner'
+import LivingNeighbourhood from './components/LivingNeighbourhood'
+import CivicIssueExplorer from './components/CivicIssueExplorer'
 
 import { authApi } from './services/api'
 import { LOCALES } from './i18n/locales'
 import './App.css'
-
-const categories = [
-  { icon: '🚧', name: 'Roads & Potholes',  description: 'Damaged roads, potholes and broken footpaths' },
-  { icon: '🗑️', name: 'Sanitation',        description: 'Garbage accumulation and waste management' },
-  { icon: '💧', name: 'Water Supply',      description: 'Water leakage and drainage problems' },
-  { icon: '💡', name: 'Street Lighting',   description: 'Damaged or non-working streetlights' },
-]
 
 const steps = [
   { number: '01', title: 'Report the problem',      description: 'Share a photo, location and description of the civic issue.' },
@@ -48,6 +43,8 @@ function AppInner() {
   const [authLoading,  setAuthLoading]  = useState(true)
   const [notice,       setNotice]       = useState('')
   const [reportOpen,   setReportOpen]   = useState(false)
+  const [reportPrefill, setReportPrefill] = useState({ category: 'ROAD', title: '' })
+  const [pendingReportAfterAuth, setPendingReportAfterAuth] = useState(false)
 
   // Language state (en, hi, kn)
   const [lang, setLang] = useState(() => localStorage.getItem('seefixit_lang') || 'en')
@@ -102,6 +99,10 @@ function AppInner() {
     setSession(newSession)
     setAuthOpen(false)
     setNotice(`Welcome, ${newSession.user.name}!`)
+    if (pendingReportAfterAuth) {
+      setPendingReportAfterAuth(false)
+      setReportOpen(true)
+    }
   }
 
   async function handleLogout() {
@@ -117,7 +118,24 @@ function AppInner() {
 
   function handleReportClick() {
     if (authLoading) return
-    if (!session) { openAuth(); return }
+    setReportPrefill({ category: 'ROAD', title: '' })
+    if (!session) {
+      setPendingReportAfterAuth(true)
+      openAuth()
+      return
+    }
+    setNotice('')
+    setReportOpen(true)
+  }
+
+  function handleExplorerReport({ category, title }) {
+    if (authLoading) return
+    setReportPrefill({ category: category || 'ROAD', title: title || '' })
+    if (!session) {
+      setPendingReportAfterAuth(true)
+      openAuth()
+      return
+    }
     setNotice('')
     setReportOpen(true)
   }
@@ -246,57 +264,11 @@ function AppInner() {
                     </div>
                   </div>
 
-                  <div className="hero-visual">
-                    <div className="visual-card">
-                      <div className="visual-card-header">
-                        <span>SEE IT. REPORT IT. FIX IT.</span>
-                        <span className="live-dot">{'•'} COMMUNITY</span>
-                      </div>
-
-                      <div className="visual-map">
-                        <div className="map-road road-one" />
-                        <div className="map-road road-two" />
-                        <div className="map-road road-three" />
-                        <div className="map-pin pin-one">📍</div>
-                        <div className="map-pin pin-two">📍</div>
-                        <div className="map-pin pin-three">📍</div>
-                        <div className="map-label">YOUR NEIGHBOURHOOD</div>
-                      </div>
-
-                      <div className="visual-card-footer">
-                        <div>
-                          <strong>Local problems</strong>
-                          <span>Deserve visible solutions.</span>
-                        </div>
-                        <span className="visual-arrow">↗</span>
-                      </div>
-                    </div>
-
-                    <div className="floating-badge">🙌 Community powered</div>
-                  </div>
+                  <LivingNeighbourhood />
                 </section>
 
-                {/* Categories */}
-                <section className="categories section" id="categories">
-                  <div className="section-heading">
-                    <div>
-                      <span className="eyebrow">WHAT NEEDS ATTENTION?</span>
-                      <h2>Report issues around you</h2>
-                    </div>
-                    <p>Choose a category to understand the types of civic problems SeeFixit supports.</p>
-                  </div>
-
-                  <div className="category-grid">
-                    {categories.map((category) => (
-                      <article className="category-card" key={category.name}>
-                        <span className="category-icon">{category.icon}</span>
-                        <h3>{category.name}</h3>
-                        <p>{category.description}</p>
-                        <span className="card-arrow">↗</span>
-                      </article>
-                    ))}
-                  </div>
-                </section>
+                {/* Interactive Civic Issue Explorer */}
+                <CivicIssueExplorer onReportIssue={handleExplorerReport} />
 
                 {/* How it works */}
                 <section className="how-it-works section" id="how-it-works">
@@ -450,6 +422,8 @@ function AppInner() {
       {reportOpen && (
         <ReportForm
           token={session?.token}
+          initialCategory={reportPrefill.category}
+          initialTitle={reportPrefill.title}
           onClose={() => setReportOpen(false)}
           onReportCreated={(report) => {
             setReportOpen(false)
