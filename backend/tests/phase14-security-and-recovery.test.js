@@ -14,10 +14,20 @@ const app = require("../server");
 const pool = require("../db/database");
 const cloudinaryConfig = require("../config/cloudinary");
 const {
+    deleteFromCloudinary,
+    getPendingOrphanCleanups,
+    retryOrphanCleanups
+} = require("../utils/cloudinaryUpload");
+const {
     encryptSnapshotPayload,
     decryptSnapshotPayload
 } = require("../services/backupService");
-const { getPilotSummary, provisionPilotOfficers } = require("../services/pilotService");
+const {
+    getPilotSummary,
+    generatePilotReportHtml,
+    provisionPilotOfficers
+} = require("../services/pilotService");
+const { seedPilotWard } = require("../scripts/seed_pilot_ward");
 
 let dept1Id;
 let dept2Id;
@@ -260,6 +270,7 @@ function runProdConfig(overrides = {}) {
         const env = {
             ...process.env,
             NODE_ENV: "production",
+            DB_SSL: "true",
             DATABASE_URL: "postgres://user:pass@localhost:5432/seefixit",
             JWT_SECRET: "a_very_secure_jwt_secret_at_least_32_characters",
             FRONTEND_ORIGIN: "https://seefixit.org",
@@ -341,7 +352,23 @@ test("P14.2: Backup encryption/decryption enforces dedicated key, rejects tamper
             ciphertext: ciphertext.toString("base64")
         };
         assert.deepEqual(JSON.parse(decryptSnapshotPayload(legacyPayload)), { legacy: true, tables: 5 });
+
+        // Legacy snapshot encrypted with a rotated LEGACY_BACKUP_ENCRYPTION_KEY must also decrypt
+        process.env.LEGACY_BACKUP_ENCRYPTION_KEY = "previous_custom_backup_key_32_chars_plus";
+        const rotatedKey = crypto.createHash("sha256").update(process.env.LEGACY_BACKUP_ENCRYPTION_KEY).digest();
+        const iv2 = crypto.randomBytes(12);
+        const cipher2 = crypto.createCipheriv("aes-256-gcm", rotatedKey, iv2);
+        const plaintext2 = JSON.stringify({ rotatedLegacy: true, tables: 9 });
+        const ciphertext2 = Buffer.concat([cipher2.update(plaintext2, "utf8"), cipher2.final()]);
+        const rotatedPayload = {
+            algorithm: "aes-256-gcm",
+            iv: iv2.toString("hex"),
+            authTag: cipher2.getAuthTag().toString("hex"),
+            ciphertext: ciphertext2.toString("base64")
+        };
+        assert.deepEqual(JSON.parse(decryptSnapshotPayload(rotatedPayload)), { rotatedLegacy: true, tables: 9 });
     } finally {
+        delete process.env.LEGACY_BACKUP_ENCRYPTION_KEY;
         process.env.NODE_ENV = prevNodeEnv;
         process.env.BACKUP_ENCRYPTION_KEY = prevBackupKey;
         process.env.JWT_SECRET = prevJwtSecret;
@@ -391,4 +418,89 @@ test("P14.3: POST /api/admin/pilot/seed is blocked in production unless ALLOW_DE
             process.env.ALLOW_DEMO_SEED = prevAllowSeed;
         }
     }
+});
+
+test("P14.1: Legacy JSON evidence upload rejects non-HTTPS or spoofed multipart strings", async () => {
+    const officerToken = makeToken(officerDept1Id, "OFFICER");
+    for (const badImage of ["http://insecure.example/a.jpg", "javascript:alert(1)", "local-file.png", "multipart-upload"]) {
+        const res = await request(app)
+            .post(`/api/issues/${issueId}/evidence`)
+            .set("Authorization", `Bearer ${officerToken}`)
+            .send({ image: badImage, description: "Invalid legacy image ref" });
+        assert.equal(res.status, 400, `Expected 400 for image=${badImage}`);
+    }
+});
+
+test("P14.1: Failed Cloudinary rollback records orphan and reconciles on retry", async () => {
+    const origConfigured = cloudinaryConfig.isConfigured;
+    const origDestroy = cloudinaryConfig.cloudinary.uploader.destroy;
+    let shouldFail = true;
+
+    cloudinaryConfig.isConfigured = true;
+    cloudinaryConfig.cloudinary.uploader.destroy = async () => {
+        if (shouldFail) throw new Error("Simulated Cloudinary transient failure");
+        return { result: "ok" };
+    };
+
+    try {
+        const firstAttempt = await deleteFromCloudinary("seefixit/evidence/orphan_test_1");
+        assert.equal(firstAttempt, false);
+        assert.ok(getPendingOrphanCleanups().includes("seefixit/evidence/orphan_test_1"));
+
+        shouldFail = false;
+        const retryResult = await retryOrphanCleanups();
+        assert.ok(retryResult.cleaned >= 1);
+        assert.equal(getPendingOrphanCleanups().includes("seefixit/evidence/orphan_test_1"), false);
+    } finally {
+        cloudinaryConfig.isConfigured = origConfigured;
+        cloudinaryConfig.cloudinary.uploader.destroy = origDestroy;
+    }
+});
+
+test("P14.3: Direct seedPilotWard() call is blocked in production and report HTML uses dynamic ward label", async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevAllowSeed = process.env.ALLOW_DEMO_SEED;
+    process.env.NODE_ENV = "production";
+    delete process.env.ALLOW_DEMO_SEED;
+
+    try {
+        await assert.rejects(() => seedPilotWard({ force: false }), /disabled in production/);
+    } finally {
+        process.env.NODE_ENV = prevNodeEnv;
+        if (prevAllowSeed !== undefined) {
+            process.env.ALLOW_DEMO_SEED = prevAllowSeed;
+        }
+    }
+
+    const html = generatePilotReportHtml({
+        ward: {
+            id: 99,
+            number: "WARD-77",
+            name: "Indiranagar",
+            zone: "East Zone",
+            bounds: { minLat: 12.97, maxLat: 12.98, minLng: 77.63, maxLng: 77.65 }
+        },
+        metrics: {
+            totalIssues: 10,
+            openCount: 1,
+            inProgressCount: 2,
+            resolvedCount: 7,
+            totalUpvotes: 20,
+            slaCompliancePct: 90,
+            avgTurnaroundHours: 14,
+            avgCitizenRating: 4.5,
+            feedbackCount: 5,
+            activeAdvisoriesCount: 1
+        },
+        governance: {
+            readinessScore: 88,
+            status: "READY_FOR_CITYWIDE_EXPANSION",
+            verdict: "Verified"
+        },
+        scenarios: [],
+        generatedAt: new Date().toISOString()
+    });
+
+    assert.ok(html.includes("Indiranagar (WARD-77) Citizen Advisory Committee"));
+    assert.equal(html.includes("Koramangala Ward 102 Residents Welfare Association"), false);
 });

@@ -1489,6 +1489,15 @@ router.post(
             const civicIssueId = req.params.id;
             await assertIssueInDepartmentScope(civicIssueId, req.userDepartmentIds);
 
+            if (!req.file && req.body?.image === "multipart-upload") {
+                return res.status(400).json({
+                    success: false,
+                    error: "Validation failed",
+                    message: "Validation failed",
+                    details: ["\"image\" must be a valid HTTPS URL"]
+                });
+            }
+
             const { error, value } = uploadEvidenceSchema.validate(
                 {
                     image: req.file ? "multipart-upload" : req.body?.image,

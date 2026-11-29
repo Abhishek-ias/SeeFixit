@@ -504,7 +504,7 @@ function generatePilotReportHtml(summary) {
                 </div>
                 <div class="sig-block">
                     <strong>Citizen Advisory Committee Chair</strong>
-                    <span>Koramangala Ward 102 Residents Welfare Association</span>
+                    <span>${escapeHtml(process.env.PILOT_ORG_NAME || `${ward.name} (${ward.number}) Citizen Advisory Committee`)}</span>
                     <div style="margin-top: 1rem; color: #94a3b8; font-style: italic;">Authorized Signature & Seal</div>
                 </div>
             </div>

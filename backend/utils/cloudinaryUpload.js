@@ -1,5 +1,8 @@
 const cloudinaryConfig = require("../config/cloudinary");
 const AppError = require("./AppError");
+const logger = require("./logger");
+
+const pendingOrphanCleanups = new Set();
 
 /**
  * Upload a processed image buffer to Cloudinary.
@@ -59,15 +62,47 @@ async function uploadToCloudinary(buffer, folder = "seefixit/reports") {
 
 /**
  * Deletes an uploaded Cloudinary asset (used for rollback cleanup on DB failure).
+ * Retries once on transient failure and logs/records unresolved orphans for reconciliation.
  */
 async function deleteFromCloudinary(publicId) {
     if (!publicId || !cloudinaryConfig.isConfigured) return false;
-    try {
-        await cloudinaryConfig.cloudinary.uploader.destroy(publicId, { resource_type: "image" });
-        return true;
-    } catch {
-        return false;
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+            await cloudinaryConfig.cloudinary.uploader.destroy(publicId, { resource_type: "image" });
+            pendingOrphanCleanups.delete(publicId);
+            return true;
+        } catch (err) {
+            logger.error("[Cloudinary] Failed to delete orphaned asset", {
+                publicId,
+                attempt,
+                error: err.message
+            });
+        }
     }
+
+    pendingOrphanCleanups.add(publicId);
+    return false;
 }
 
-module.exports = { uploadToCloudinary, deleteFromCloudinary };
+function getPendingOrphanCleanups() {
+    return Array.from(pendingOrphanCleanups);
+}
+
+async function retryOrphanCleanups() {
+    const ids = getPendingOrphanCleanups();
+    let cleaned = 0;
+    for (const publicId of ids) {
+        if (await deleteFromCloudinary(publicId)) {
+            cleaned++;
+        }
+    }
+    return { attempted: ids.length, cleaned, remaining: pendingOrphanCleanups.size };
+}
+
+module.exports = {
+    uploadToCloudinary,
+    deleteFromCloudinary,
+    getPendingOrphanCleanups,
+    retryOrphanCleanups
+};

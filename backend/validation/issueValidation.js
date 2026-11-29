@@ -24,9 +24,15 @@ const assignIssueSchema = Joi.object({
 }).unknown(false);
 
 const uploadEvidenceSchema = Joi.object({
-    image: Joi.string()
-        .trim()
-        .allow("")
+    image: Joi.alternatives()
+        .try(
+            Joi.string().valid("multipart-upload"),
+            Joi.string()
+                .trim()
+                .max(2048)
+                .uri({ scheme: ["https"] }),
+            Joi.string().valid("")
+        )
         .optional(),
 
     description: Joi.string()

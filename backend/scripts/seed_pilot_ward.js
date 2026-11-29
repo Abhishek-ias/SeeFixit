@@ -1,9 +1,16 @@
 require("dotenv").config({ path: require("path").resolve(__dirname, "../.env") });
 const pool = require("../db/database");
+const AppError = require("../utils/AppError");
 const { assessReport } = require("../services/aiService");
 const { verifyResolutionEvidence } = require("../services/aiService");
 
 async function seedPilotWard({ force = false } = {}) {
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "true") {
+        throw new AppError(
+            "Demo pilot seeding is disabled in production unless ALLOW_DEMO_SEED=true",
+            403
+        );
+    }
     const isForce = force || process.argv.includes("--force");
     console.log("======================================================");
     console.log("SeeFixit Turnkey Municipal Pilot Ward Seed Engine");
