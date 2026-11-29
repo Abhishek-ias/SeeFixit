@@ -7,6 +7,38 @@ const AppError = require("../utils/AppError");
 
 const BACKUP_DIR = path.resolve(__dirname, "../backups");
 
+function getEncryptionKey() {
+    const raw = process.env.BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET || "seefixit-local-dev-backup-key";
+    return crypto.createHash("sha256").update(raw, "utf8").digest();
+}
+
+function encryptSnapshotPayload(plaintext) {
+    const key = getEncryptionKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    return {
+        algorithm: "aes-256-gcm",
+        iv: iv.toString("hex"),
+        authTag: authTag.toString("hex"),
+        ciphertext: encrypted.toString("base64")
+    };
+}
+
+function decryptSnapshotPayload(envelope) {
+    const key = getEncryptionKey();
+    const iv = Buffer.from(envelope.iv, "hex");
+    const authTag = Buffer.from(envelope.authTag, "hex");
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([
+        decipher.update(Buffer.from(envelope.ciphertext, "base64")),
+        decipher.final()
+    ]);
+    return decrypted.toString("utf8");
+}
+
 function ensureBackupDirectory() {
     if (!fs.existsSync(BACKUP_DIR)) {
         fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -14,40 +46,58 @@ function ensureBackupDirectory() {
 }
 
 /**
- * Creates an immutable, cryptographically hashed JSON backup snapshot of core municipal tables.
+ * Creates an AES-256-GCM encrypted, cryptographically hashed backup snapshot of all core municipal tables.
  */
 async function createBackupSnapshot({ performedByUserId = null } = {}) {
     ensureBackupDirectory();
 
-    // Query essential datasets in parallel
+    // Query comprehensive municipal datasets in parallel (excluding password_hash)
     const [
+        usersRes,
         deptsRes,
+        deptMembersRes,
         catsRes,
         wardsRes,
         issuesRes,
         reportsRes,
+        evidenceRes,
+        aiRes,
+        assignmentsRes,
+        historyRes,
         commentsRes,
         advisoriesRes,
         feedbackRes,
         auditRes
     ] = await Promise.all([
+        pool.query("SELECT id, name, email, role FROM users ORDER BY id ASC;"),
         pool.query("SELECT * FROM departments ORDER BY id ASC;"),
+        pool.query("SELECT * FROM department_members ORDER BY id ASC;"),
         pool.query("SELECT * FROM categories ORDER BY code ASC;"),
         pool.query("SELECT * FROM municipal_wards ORDER BY id ASC;"),
         pool.query("SELECT * FROM civic_issues ORDER BY id ASC;"),
         pool.query("SELECT * FROM reports ORDER BY id ASC;"),
+        pool.query("SELECT * FROM issue_evidence ORDER BY id ASC;"),
+        pool.query("SELECT * FROM ai_assessments ORDER BY id ASC;"),
+        pool.query("SELECT * FROM issue_assignments ORDER BY id ASC;"),
+        pool.query("SELECT * FROM issue_status_history ORDER BY id ASC;"),
         pool.query("SELECT * FROM issue_comments ORDER BY id ASC;"),
         pool.query("SELECT * FROM municipal_advisories ORDER BY id ASC;"),
         pool.query("SELECT * FROM resolution_feedback ORDER BY id ASC;"),
-        pool.query("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 500;")
+        pool.query("SELECT * FROM audit_logs ORDER BY id ASC;")
     ]);
 
     const entityCounts = {
+        users: usersRes.rows.length,
         departments: deptsRes.rows.length,
+        departmentMembers: deptMembersRes.rows.length,
         categories: catsRes.rows.length,
         wards: wardsRes.rows.length,
         civicIssues: issuesRes.rows.length,
         reports: reportsRes.rows.length,
+        issueEvidence: evidenceRes.rows.length,
+        aiAssessments: aiRes.rows.length,
+        issueAssignments: assignmentsRes.rows.length,
+        statusHistory: historyRes.rows.length,
         comments: commentsRes.rows.length,
         advisories: advisoriesRes.rows.length,
         feedback: feedbackRes.rows.length,
@@ -55,25 +105,32 @@ async function createBackupSnapshot({ performedByUserId = null } = {}) {
     };
 
     const payload = {
-        schemaVersion: "v1.0",
+        schemaVersion: "v2.0-encrypted",
         platform: "SeeFixit Municipal Operations",
         generatedAt: new Date().toISOString(),
         entityCounts,
         data: {
+            users: usersRes.rows,
             departments: deptsRes.rows,
+            departmentMembers: deptMembersRes.rows,
             categories: catsRes.rows,
             municipalWards: wardsRes.rows,
             civicIssues: issuesRes.rows,
             reports: reportsRes.rows,
+            issueEvidence: evidenceRes.rows,
+            aiAssessments: aiRes.rows,
+            issueAssignments: assignmentsRes.rows,
+            issueStatusHistory: historyRes.rows,
             issueComments: commentsRes.rows,
             advisories: advisoriesRes.rows,
             resolutionFeedback: feedbackRes.rows,
-            auditLogsSample: auditRes.rows
+            auditLogs: auditRes.rows
         }
     };
 
-    const serializedData = JSON.stringify(payload, null, 2);
+    const serializedData = JSON.stringify(payload);
     const checksumSha256 = crypto.createHash("sha256").update(serializedData, "utf8").digest("hex");
+    const encryptedEnvelope = encryptSnapshotPayload(serializedData);
 
     const now = new Date();
     const timestampStr = now.toISOString().replace(/[-:T]/g, "").slice(0, 14);
@@ -81,7 +138,12 @@ async function createBackupSnapshot({ performedByUserId = null } = {}) {
     const filePath = path.join(BACKUP_DIR, filename);
 
     const fileContent = JSON.stringify({
-        ...payload,
+        schemaVersion: payload.schemaVersion,
+        platform: payload.platform,
+        generatedAt: payload.generatedAt,
+        entityCounts,
+        encrypted: true,
+        ...encryptedEnvelope,
         checksumSha256
     }, null, 2);
 
@@ -184,20 +246,63 @@ function verifySnapshotIntegrity(filename) {
         throw new AppError("Snapshot lacks cryptographic checksum", 400);
     }
 
-    // Recalculate checksum without the checksumSha256 field
-    const { checksumSha256: _, ...originalPayload } = parsed;
-    const serializedOriginal = JSON.stringify(originalPayload, null, 2);
-    const recalculated = crypto.createHash("sha256").update(serializedOriginal, "utf8").digest("hex");
+    // Recalculate checksum over decrypted payload (v2 encrypted) or legacy JSON (v1)
+    let recalculated;
+    let decryptedPayload = null;
+    if (parsed.encrypted && parsed.ciphertext) {
+        try {
+            const plaintext = decryptSnapshotPayload(parsed);
+            recalculated = crypto.createHash("sha256").update(plaintext, "utf8").digest("hex");
+            decryptedPayload = JSON.parse(plaintext);
+        } catch {
+            throw new AppError("Backup decryption failed: invalid key or tampered ciphertext", 400);
+        }
+    } else {
+        const { checksumSha256: _, ...originalPayload } = parsed;
+        const serializedOriginal = JSON.stringify(originalPayload, null, 2);
+        recalculated = crypto.createHash("sha256").update(serializedOriginal, "utf8").digest("hex");
+        decryptedPayload = originalPayload;
+    }
 
     const isValid = recordedChecksum === recalculated;
 
     return {
         filename: safeName,
         isValid,
+        encrypted: Boolean(parsed.encrypted),
         recordedChecksum,
         recalculatedChecksum: recalculated,
         verifiedAt: new Date().toISOString(),
-        entityCounts: parsed.entityCounts || {}
+        entityCounts: decryptedPayload?.entityCounts || parsed.entityCounts || {}
+    };
+}
+
+/**
+ * Executes a non-destructive restore verification drill:
+ * decrypts snapshot, verifies SHA-256 + GCM auth tag, and validates table completeness.
+ */
+function runRestoreDrill(filename) {
+    const startMs = Date.now();
+    const integrity = verifySnapshotIntegrity(filename);
+    const requiredTables = ["users", "departments", "categories", "municipalWards", "civicIssues", "reports"];
+    const filePath = path.join(BACKUP_DIR, path.basename(filename));
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    const payload = parsed.encrypted
+        ? JSON.parse(decryptSnapshotPayload(parsed))
+        : parsed;
+
+    const missingTables = requiredTables.filter((t) => !payload?.data || !Array.isArray(payload.data[t]));
+    const totalEntities = Object.values(integrity.entityCounts || {}).reduce((a, b) => a + b, 0);
+
+    return {
+        filename: integrity.filename,
+        isRestorable: integrity.isValid && missingTables.length === 0,
+        encrypted: integrity.encrypted,
+        checksumVerified: integrity.isValid,
+        missingTables,
+        totalEntities,
+        durationMs: Date.now() - startMs,
+        drilledAt: new Date().toISOString()
     };
 }
 
@@ -207,6 +312,7 @@ function verifySnapshotIntegrity(filename) {
 function getDisasterRecoveryOverview() {
     const snapshots = listBackupSnapshots();
     const latest = snapshots[0] || null;
+    const offsiteConfigured = Boolean(process.env.S3_BACKUP_BUCKET?.trim());
 
     let drStatus = "UNPROTECTED";
     if (latest) {
@@ -224,8 +330,12 @@ function getDisasterRecoveryOverview() {
         drStatus,
         totalSnapshots: snapshots.length,
         latestSnapshot: latest,
+        encryptionAlgorithm: "AES-256-GCM",
+        offsiteReplication: offsiteConfigured ? `S3 (${process.env.S3_BACKUP_BUCKET.trim()})` : "NOT_CONFIGURED",
         retentionPolicy: "30-day municipal rolling archive",
-        storageBackend: "Local encrypted snapshot directory (Ready for S3 sync)"
+        storageBackend: offsiteConfigured
+            ? "AES-256-GCM local + S3 off-site replication"
+            : "AES-256-GCM encrypted local archive (configure S3_BACKUP_BUCKET for off-site sync)"
     };
 }
 
@@ -233,5 +343,6 @@ module.exports = {
     createBackupSnapshot,
     listBackupSnapshots,
     verifySnapshotIntegrity,
+    runRestoreDrill,
     getDisasterRecoveryOverview
 };

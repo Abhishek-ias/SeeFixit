@@ -42,6 +42,7 @@ async function runAutoMigrations() {
         const appliedMigrations = new Set(result.rows.map((row) => row.filename));
 
         let appliedCount = 0;
+        let failedCount = 0;
         for (const file of files) {
             if (appliedMigrations.has(file)) {
                 continue;
@@ -63,23 +64,42 @@ async function runAutoMigrations() {
                 appliedCount++;
             } catch (migErr) {
                 await client.query("ROLLBACK");
+                failedCount++;
                 logger.error(`[Auto-Migrate] Failed to apply ${file}: ${migErr.message}`);
-                // Continue with next migration if independent
             }
         }
 
         if (appliedCount > 0) {
             logger.info(`[Auto-Migrate] Applied ${appliedCount} new migrations successfully.`);
-        } else {
+        } else if (failedCount === 0) {
             logger.info("[Auto-Migrate] Database schema is up to date.");
         }
+
+        return { appliedCount, failedCount };
     } catch (err) {
         logger.error("[Auto-Migrate] Migration check error", { error: err.message });
+        return { appliedCount: 0, failedCount: 1, error: err.message };
     } finally {
         if (client) {
             client.release();
         }
     }
+}
+
+if (require.main === module) {
+    runAutoMigrations()
+        .then(async (result) => {
+            await pool.end();
+            if (result && result.failedCount > 0) {
+                process.exit(1);
+            }
+            process.exit(0);
+        })
+        .catch(async (err) => {
+            console.error(err);
+            try { await pool.end(); } catch {}
+            process.exit(1);
+        });
 }
 
 module.exports = { runAutoMigrations };

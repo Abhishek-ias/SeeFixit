@@ -79,7 +79,7 @@ test("Backup Service: listBackupSnapshots and getDisasterRecoveryOverview", asyn
     assert.ok(list.length >= 1);
     const found = list.find((s) => s.filename === testSnapshotFile);
     assert.ok(found, "Newly created snapshot must be in the list");
-    assert.equal(found.schemaVersion, "v1.0");
+    assert.ok(found.schemaVersion === "v2.0-encrypted" || found.schemaVersion === "v1.0");
 
     const overview = getDisasterRecoveryOverview();
     assert.ok(overview);

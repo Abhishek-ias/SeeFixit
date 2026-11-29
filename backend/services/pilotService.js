@@ -80,7 +80,7 @@ async function getPilotSummary() {
 
     const slaCompliancePct = resolvedCount > 0
         ? Math.round((resolvedWithinSlaCount / resolvedCount) * 100)
-        : 100;
+        : 0;
 
     const avgTurnaroundHours = resolvedCount > 0
         ? Number((totalTurnaroundHours / resolvedCount).toFixed(1))
@@ -90,7 +90,7 @@ async function getPilotSummary() {
     const feedbackRes = await pool.query(`
         SELECT 
             COUNT(*)::int AS feedback_count,
-            COALESCE(AVG(rating), 5.0) AS avg_rating,
+            COALESCE(AVG(rating), 0) AS avg_rating,
             COUNT(CASE WHEN is_satisfied = TRUE THEN 1 END)::int AS satisfied_count
         FROM resolution_feedback rf
         JOIN civic_issues ci ON rf.civic_issue_id = ci.id
@@ -98,7 +98,10 @@ async function getPilotSummary() {
     `, [ward.id]);
 
     const feedbackStats = feedbackRes.rows[0];
-    const avgCitizenRating = Number(Number(feedbackStats.avg_rating).toFixed(1));
+    const feedbackCount = Number(feedbackStats.feedback_count) || 0;
+    const avgCitizenRating = feedbackCount > 0
+        ? Number(Number(feedbackStats.avg_rating).toFixed(1))
+        : 0;
 
     // 4. Active advisories in pilot zone
     const advisoriesRes = await pool.query(`
@@ -109,14 +112,21 @@ async function getPilotSummary() {
     `, [ward.id]);
     const activeAdvisoriesCount = Number(advisoriesRes.rows[0]?.active_count) || 0;
 
-    // 5. Governance readiness evaluation
-    let readinessScore = 90;
-    if (slaCompliancePct >= 90) readinessScore += 5;
-    if (avgCitizenRating >= 4.0) readinessScore += 5;
+    // 5. Evidence-backed governance readiness evaluation
+    let readinessScore = 0;
+    let governanceStatus = "INSUFFICIENT_DATA";
+    if (totalIssues >= 5 && resolvedCount >= 1) {
+        const slaWeight = Math.round(slaCompliancePct * 0.5);
+        const ratingWeight = feedbackCount > 0 ? Math.round((avgCitizenRating / 5) * 30) : 0;
+        const volumeWeight = Math.min(20, resolvedCount * 4);
+        readinessScore = Math.min(100, slaWeight + ratingWeight + volumeWeight);
 
-    const governanceStatus = readinessScore >= 85
-        ? "READY_FOR_CITYWIDE_EXPANSION"
-        : "PILOT_UNDER_EVALUATION";
+        if (resolvedCount >= 5 && feedbackCount >= 3 && slaCompliancePct >= 80 && avgCitizenRating >= 4.0) {
+            governanceStatus = "READY_FOR_CITYWIDE_EXPANSION";
+        } else {
+            governanceStatus = "PILOT_UNDER_EVALUATION";
+        }
+    }
 
     return {
         ward: {
@@ -533,12 +543,19 @@ async function provisionPilotOfficers(officers = []) {
                 [email]
             );
 
+            // Never grant global ADMIN to department officers; assign scoped OFFICER / SUPERVISOR role
+            const targetSystemRole = memberRole === "HEAD" ? "SUPERVISOR" : "OFFICER";
+
             let userId;
+            let assignedSystemRole = targetSystemRole;
             if (existingUser.rows.length > 0) {
                 userId = existingUser.rows[0].id;
+                const currentRole = existingUser.rows[0].role;
+                // Preserve existing ADMIN if already platform admin; otherwise scope to OFFICER/SUPERVISOR
+                assignedSystemRole = currentRole === "ADMIN" ? "ADMIN" : targetSystemRole;
                 await client.query(
-                    "UPDATE users SET role = 'ADMIN', name = $1 WHERE id = $2;",
-                    [name, userId]
+                    "UPDATE users SET role = $1, name = $2 WHERE id = $3;",
+                    [assignedSystemRole, name, userId]
                 );
                 updatedCount++;
             } else {
@@ -546,9 +563,9 @@ async function provisionPilotOfficers(officers = []) {
                 const hash = await bcrypt.hash(rawPass, 10);
                 const insUser = await client.query(`
                     INSERT INTO users (name, email, password_hash, role)
-                    VALUES ($1, $2, $3, 'ADMIN')
+                    VALUES ($1, $2, $3, $4)
                     RETURNING id;
-                `, [name, email, hash]);
+                `, [name, email, hash, targetSystemRole]);
                 userId = insUser.rows[0].id;
                 provisionedCount++;
             }
@@ -563,6 +580,7 @@ async function provisionPilotOfficers(officers = []) {
                 userId,
                 name,
                 email,
+                systemRole: assignedSystemRole,
                 departmentId: dept.id,
                 departmentName: dept.name,
                 memberRole
@@ -627,56 +645,76 @@ async function getPilotCalibrationMetrics() {
     const ai = aiRes.rows[0] || { total_feedback: 0, accurate_count: 0 };
     const aiAccuracyPct = ai.total_feedback > 0
         ? Number(((ai.accurate_count / ai.total_feedback) * 100).toFixed(1))
-        : 100.0;
+        : 0.0;
+    const aiStatus = ai.total_feedback >= 5
+        ? "CALIBRATED"
+        : ai.total_feedback > 0
+            ? "LOW_SAMPLE"
+            : "INSUFFICIENT_DATA";
 
     const dup = dupRes.rows[0] || { total_reports: 0, total_civic_issues: 0 };
     const consolidatedReports = Math.max(0, dup.total_reports - dup.total_civic_issues);
     const consolidationRatePct = dup.total_reports > 0
         ? Number(((consolidatedReports / dup.total_reports) * 100).toFixed(1))
         : 0.0;
+    const dupStatus = dup.total_reports >= 5 ? "MEASURED" : "INSUFFICIENT_DATA";
 
     const sla = slaRes.rows[0] || { total_resolved: 0, within_sla: 0 };
     const breachedSla = Math.max(0, sla.total_resolved - sla.within_sla);
     const adherencePct = sla.total_resolved > 0
         ? Number(((sla.within_sla / sla.total_resolved) * 100).toFixed(1))
-        : 100.0;
+        : 0.0;
+    const slaStatus = sla.total_resolved >= 5
+        ? "CALIBRATED"
+        : sla.total_resolved > 0
+            ? "LOW_SAMPLE"
+            : "INSUFFICIENT_DATA";
 
     const ward = wardRes.rows[0] || { total_issues: 0, mapped_to_specific_ward: 0 };
     const fallbackOrUnassigned = Math.max(0, ward.total_issues - ward.mapped_to_specific_ward);
     const coveragePct = ward.total_issues > 0
         ? Number(((ward.mapped_to_specific_ward / ward.total_issues) * 100).toFixed(1))
-        : 100.0;
+        : 0.0;
+    const wardStatus = ward.total_issues >= 5
+        ? "MEASURED"
+        : ward.total_issues > 0
+            ? "LOW_SAMPLE"
+            : "INSUFFICIENT_DATA";
 
     return {
         aiAccuracy: {
             totalFeedback: ai.total_feedback,
             accurateCount: ai.accurate_count,
-            accuracyPercent: aiAccuracyPct
+            accuracyPercent: aiAccuracyPct,
+            dataStatus: aiStatus
         },
         duplicateConsolidation: {
             totalReports: dup.total_reports,
             totalCivicIssues: dup.total_civic_issues,
             consolidatedReports,
-            consolidationRatePercent: consolidationRatePct
+            consolidationRatePercent: consolidationRatePct,
+            dataStatus: dupStatus
         },
         slaAdherence: {
             totalResolved: sla.total_resolved,
             withinSla: sla.within_sla,
             breachedSla,
-            adherencePercent: adherencePct
+            adherencePercent: adherencePct,
+            dataStatus: slaStatus
         },
         wardCoverage: {
             totalIssues: ward.total_issues,
             mappedToSpecificWard: ward.mapped_to_specific_ward,
             fallbackOrUnassigned,
-            coveragePercent: coveragePct
+            coveragePercent: coveragePct,
+            dataStatus: wardStatus
         },
         measuredAt: new Date().toISOString()
     };
 }
 
 /**
- * Evaluates live onboarding readiness gates for pilot launch.
+ * Evaluates live onboarding readiness gates for pilot launch with minimum evidence thresholds.
  */
 async function getPilotOnboardingChecklist() {
     const countsRes = await pool.query(`
@@ -692,33 +730,38 @@ async function getPilotOnboardingChecklist() {
     const checks = [
         {
             key: "wards_loaded",
-            label: "Primary municipal ward boundaries loaded",
-            passed: Number(c.primary_wards || 0) >= 1,
-            value: Number(c.primary_wards || 0)
+            label: "Primary municipal ward boundaries loaded (min 2)",
+            passed: Number(c.primary_wards || 0) >= 2,
+            value: Number(c.primary_wards || 0),
+            required: 2
         },
         {
             key: "officers_provisioned",
-            label: "Department officers provisioned & assigned",
-            passed: Number(c.department_officers || 0) >= 1,
-            value: Number(c.department_officers || 0)
+            label: "Department officers provisioned & assigned (min 2)",
+            passed: Number(c.department_officers || 0) >= 2,
+            value: Number(c.department_officers || 0),
+            required: 2
         },
         {
             key: "categories_configured",
-            label: "Civic issue categories & SLA targets configured",
+            label: "Civic issue categories & SLA targets configured (min 4)",
             passed: Number(c.categories_count || 0) >= 4,
-            value: Number(c.categories_count || 0)
+            value: Number(c.categories_count || 0),
+            required: 4
         },
         {
             key: "ai_triage_active",
-            label: "AI triage & hazard assessment active",
-            passed: Number(c.ai_assessments_count || 0) >= 1,
-            value: Number(c.ai_assessments_count || 0)
+            label: "AI triage & hazard assessment active (min 5)",
+            passed: Number(c.ai_assessments_count || 0) >= 5,
+            value: Number(c.ai_assessments_count || 0),
+            required: 5
         },
         {
             key: "citizen_pipeline_active",
-            label: "Citizen issue pipeline verified with active records",
-            passed: Number(c.civic_issues_count || 0) >= 1,
-            value: Number(c.civic_issues_count || 0)
+            label: "Citizen issue pipeline verified with active records (min 5)",
+            passed: Number(c.civic_issues_count || 0) >= 5,
+            value: Number(c.civic_issues_count || 0),
+            required: 5
         }
     ];
 

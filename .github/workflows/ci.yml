@@ -70,14 +70,26 @@ jobs:
 
       - name: Run Schema Auto-Migrations
         env:
-          DATABASE_URL: postgres://test_user:test_password@localhost:5432/seefixit_test_db
-          JWT_SECRET: ci_test_jwt_secret_key_12345
+          DB_CONNECTION: local
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: test_user
+          DB_PASSWORD: test_password
+          DB_NAME: seefixit_test_db
+          DB_SSL: "false"
+          JWT_SECRET: ci_test_jwt_secret_key_12345_secure
           NODE_ENV: test
         run: node backend/db/autoMigrate.js
 
       - name: Run Full Integration Test Suite
         env:
-          DATABASE_URL: postgres://test_user:test_password@localhost:5432/seefixit_test_db
-          JWT_SECRET: ci_test_jwt_secret_key_12345
+          DB_CONNECTION: local
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: test_user
+          DB_PASSWORD: test_password
+          DB_NAME: seefixit_test_db
+          DB_SSL: "false"
+          JWT_SECRET: ci_test_jwt_secret_key_12345_secure
           NODE_ENV: test
         run: node --test backend/tests/*.test.js
