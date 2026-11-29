@@ -453,6 +453,19 @@ export const adminApi = {
       body: featureCollection,
       token,
     }),
+
+  provisionPilotOfficers: (officers, token) =>
+    apiRequest('/admin/pilot/officers/provision', {
+      method: 'POST',
+      body: { officers },
+      token,
+    }),
+
+  getPilotCalibration: (token) =>
+    apiRequest('/admin/pilot/calibration', { token }),
+
+  getPilotChecklist: (token) =>
+    apiRequest('/admin/pilot/checklist', { token }),
 };
 
 /**

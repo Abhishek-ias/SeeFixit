@@ -94,7 +94,10 @@ const {
 
 const {
     getPilotSummary,
-    generatePilotReportHtml
+    generatePilotReportHtml,
+    provisionPilotOfficers,
+    getPilotCalibrationMetrics,
+    getPilotOnboardingChecklist
 } = require("../services/pilotService");
 
 const {
@@ -2646,6 +2649,51 @@ router.post(
             const reassignUnassigned = req.query.reassign !== "false";
             const result = await importWardsGeoJson(req.body, { reassignUnassigned });
             return sendSuccess(res, 200, "Ward GeoJSON boundaries imported successfully", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// POST /api/admin/pilot/officers/provision – Bulk provision department officers for pilot (Day 114)
+router.post(
+    "/admin/pilot/officers/provision",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const result = await provisionPilotOfficers(req.body?.officers);
+            return sendSuccess(res, 200, "Pilot officers provisioned successfully", result);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// GET /api/admin/pilot/calibration – Measure AI accuracy, duplicate recall & SLA adherence (Day 114)
+router.get(
+    "/admin/pilot/calibration",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const calibration = await getPilotCalibrationMetrics();
+            return sendSuccess(res, 200, "Pilot calibration metrics retrieved", calibration);
+        } catch (err) {
+            next(err);
+        }
+    }
+);
+
+// GET /api/admin/pilot/checklist – Evaluate live pilot onboarding readiness gates (Day 114)
+router.get(
+    "/admin/pilot/checklist",
+    authenticateToken,
+    requireRole("ADMIN"),
+    async (req, res, next) => {
+        try {
+            const checklist = await getPilotOnboardingChecklist();
+            return sendSuccess(res, 200, "Pilot onboarding checklist evaluated", checklist);
         } catch (err) {
             next(err);
         }

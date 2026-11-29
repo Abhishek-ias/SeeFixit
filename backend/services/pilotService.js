@@ -1,4 +1,6 @@
 const pool = require("../db/database");
+const bcrypt = require("bcrypt");
+const crypto = require("crypto");
 const AppError = require("../utils/AppError");
 const { seedPilotWard } = require("../scripts/seed_pilot_ward");
 
@@ -471,7 +473,273 @@ function escapeHtml(str) {
         .replace(/'/g, "&#039;");
 }
 
+// ======================================================
+// PILOT OFFICER PROVISIONING & CALIBRATION (DAY 114)
+// ======================================================
+
+/**
+ * Bulk provisions or promotes municipal department officers for a pilot jurisdiction.
+ * Creates/updates user accounts with role='ADMIN' and links them in `department_members`.
+ */
+async function provisionPilotOfficers(officers = []) {
+    if (!Array.isArray(officers) || officers.length === 0) {
+        throw new AppError("officers must be a non-empty array", 400);
+    }
+
+    const deptsRes = await pool.query("SELECT id, name FROM departments;");
+    const deptsById = new Map(deptsRes.rows.map((d) => [d.id, d]));
+    const deptsByName = new Map(deptsRes.rows.map((d) => [d.name.toLowerCase(), d]));
+
+    const client = await pool.connect();
+    let provisionedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const provisioned = [];
+    const errors = [];
+
+    try {
+        await client.query("BEGIN");
+
+        for (let idx = 0; idx < officers.length; idx++) {
+            const entry = officers[idx] || {};
+            const name = String(entry.name || "").trim();
+            const email = String(entry.email || "").trim().toLowerCase();
+            const memberRole = entry.memberRole === "HEAD" ? "HEAD" : "OFFICER";
+
+            if (!name || !email || !email.includes("@")) {
+                skippedCount++;
+                errors.push({ index: idx, email: email || null, reason: "Valid name and email are required" });
+                continue;
+            }
+
+            let dept = null;
+            if (entry.departmentId && deptsById.has(Number(entry.departmentId))) {
+                dept = deptsById.get(Number(entry.departmentId));
+            } else if (entry.departmentName) {
+                const target = String(entry.departmentName).trim().toLowerCase();
+                dept = deptsByName.get(target) ||
+                    deptsRes.rows.find((d) => d.name.toLowerCase().includes(target)) ||
+                    null;
+            }
+
+            if (!dept) {
+                skippedCount++;
+                errors.push({ index: idx, email, reason: "Target department not found" });
+                continue;
+            }
+
+            const existingUser = await client.query(
+                "SELECT id, name, email, role FROM users WHERE email = $1 LIMIT 1;",
+                [email]
+            );
+
+            let userId;
+            if (existingUser.rows.length > 0) {
+                userId = existingUser.rows[0].id;
+                await client.query(
+                    "UPDATE users SET role = 'ADMIN', name = $1 WHERE id = $2;",
+                    [name, userId]
+                );
+                updatedCount++;
+            } else {
+                const rawPass = entry.password || crypto.randomBytes(12).toString("hex");
+                const hash = await bcrypt.hash(rawPass, 10);
+                const insUser = await client.query(`
+                    INSERT INTO users (name, email, password_hash, role)
+                    VALUES ($1, $2, $3, 'ADMIN')
+                    RETURNING id;
+                `, [name, email, hash]);
+                userId = insUser.rows[0].id;
+                provisionedCount++;
+            }
+
+            await client.query(`
+                INSERT INTO department_members (department_id, user_id, role)
+                VALUES ($1, $2, $3)
+                ON CONFLICT (department_id, user_id) DO UPDATE SET role = EXCLUDED.role;
+            `, [dept.id, userId, memberRole]);
+
+            provisioned.push({
+                userId,
+                name,
+                email,
+                departmentId: dept.id,
+                departmentName: dept.name,
+                memberRole
+            });
+        }
+
+        await client.query("COMMIT");
+
+        return {
+            provisionedCount,
+            updatedCount,
+            skippedCount,
+            officers: provisioned,
+            errors
+        };
+    } catch (err) {
+        try { await client.query("ROLLBACK"); } catch {}
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+/**
+ * Measures Phase 11 pilot calibration KPIs:
+ * AI accuracy, duplicate consolidation recall, SLA adherence, and spatial ward coverage.
+ */
+async function getPilotCalibrationMetrics() {
+    const [aiRes, dupRes, slaRes, wardRes] = await Promise.all([
+        pool.query(`
+            SELECT
+                COUNT(*)::int AS total_feedback,
+                COUNT(*) FILTER (WHERE is_accurate = TRUE)::int AS accurate_count
+            FROM ai_feedback;
+        `),
+        pool.query(`
+            SELECT
+                (SELECT COUNT(*)::int FROM reports) AS total_reports,
+                (SELECT COUNT(*)::int FROM civic_issues) AS total_civic_issues;
+        `),
+        pool.query(`
+            SELECT
+                COUNT(*) FILTER (WHERE ci.status = 'RESOLVED')::int AS total_resolved,
+                COUNT(*) FILTER (
+                    WHERE ci.status = 'RESOLVED'
+                    AND (ci.resolved_at - ci.created_at) <= (COALESCE(c.sla_hours, 72) || ' hours')::interval
+                )::int AS within_sla
+            FROM civic_issues ci
+            LEFT JOIN categories c ON ci.category = c.code;
+        `),
+        pool.query(`
+            SELECT
+                COUNT(ci.id)::int AS total_issues,
+                COUNT(ci.id) FILTER (
+                    WHERE ci.ward_id IS NOT NULL AND COALESCE(mw.ward_number, '') != 'WARD-100'
+                )::int AS mapped_to_specific_ward
+            FROM civic_issues ci
+            LEFT JOIN municipal_wards mw ON ci.ward_id = mw.id;
+        `)
+    ]);
+
+    const ai = aiRes.rows[0] || { total_feedback: 0, accurate_count: 0 };
+    const aiAccuracyPct = ai.total_feedback > 0
+        ? Number(((ai.accurate_count / ai.total_feedback) * 100).toFixed(1))
+        : 100.0;
+
+    const dup = dupRes.rows[0] || { total_reports: 0, total_civic_issues: 0 };
+    const consolidatedReports = Math.max(0, dup.total_reports - dup.total_civic_issues);
+    const consolidationRatePct = dup.total_reports > 0
+        ? Number(((consolidatedReports / dup.total_reports) * 100).toFixed(1))
+        : 0.0;
+
+    const sla = slaRes.rows[0] || { total_resolved: 0, within_sla: 0 };
+    const breachedSla = Math.max(0, sla.total_resolved - sla.within_sla);
+    const adherencePct = sla.total_resolved > 0
+        ? Number(((sla.within_sla / sla.total_resolved) * 100).toFixed(1))
+        : 100.0;
+
+    const ward = wardRes.rows[0] || { total_issues: 0, mapped_to_specific_ward: 0 };
+    const fallbackOrUnassigned = Math.max(0, ward.total_issues - ward.mapped_to_specific_ward);
+    const coveragePct = ward.total_issues > 0
+        ? Number(((ward.mapped_to_specific_ward / ward.total_issues) * 100).toFixed(1))
+        : 100.0;
+
+    return {
+        aiAccuracy: {
+            totalFeedback: ai.total_feedback,
+            accurateCount: ai.accurate_count,
+            accuracyPercent: aiAccuracyPct
+        },
+        duplicateConsolidation: {
+            totalReports: dup.total_reports,
+            totalCivicIssues: dup.total_civic_issues,
+            consolidatedReports,
+            consolidationRatePercent: consolidationRatePct
+        },
+        slaAdherence: {
+            totalResolved: sla.total_resolved,
+            withinSla: sla.within_sla,
+            breachedSla,
+            adherencePercent: adherencePct
+        },
+        wardCoverage: {
+            totalIssues: ward.total_issues,
+            mappedToSpecificWard: ward.mapped_to_specific_ward,
+            fallbackOrUnassigned,
+            coveragePercent: coveragePct
+        },
+        measuredAt: new Date().toISOString()
+    };
+}
+
+/**
+ * Evaluates live onboarding readiness gates for pilot launch.
+ */
+async function getPilotOnboardingChecklist() {
+    const countsRes = await pool.query(`
+        SELECT
+            (SELECT COUNT(*)::int FROM municipal_wards WHERE ward_number != 'WARD-100') AS primary_wards,
+            (SELECT COUNT(*)::int FROM department_members) AS department_officers,
+            (SELECT COUNT(*)::int FROM categories) AS categories_count,
+            (SELECT COUNT(*)::int FROM ai_assessments) AS ai_assessments_count,
+            (SELECT COUNT(*)::int FROM civic_issues) AS civic_issues_count;
+    `);
+    const c = countsRes.rows[0] || {};
+
+    const checks = [
+        {
+            key: "wards_loaded",
+            label: "Primary municipal ward boundaries loaded",
+            passed: Number(c.primary_wards || 0) >= 1,
+            value: Number(c.primary_wards || 0)
+        },
+        {
+            key: "officers_provisioned",
+            label: "Department officers provisioned & assigned",
+            passed: Number(c.department_officers || 0) >= 1,
+            value: Number(c.department_officers || 0)
+        },
+        {
+            key: "categories_configured",
+            label: "Civic issue categories & SLA targets configured",
+            passed: Number(c.categories_count || 0) >= 4,
+            value: Number(c.categories_count || 0)
+        },
+        {
+            key: "ai_triage_active",
+            label: "AI triage & hazard assessment active",
+            passed: Number(c.ai_assessments_count || 0) >= 1,
+            value: Number(c.ai_assessments_count || 0)
+        },
+        {
+            key: "citizen_pipeline_active",
+            label: "Citizen issue pipeline verified with active records",
+            passed: Number(c.civic_issues_count || 0) >= 1,
+            value: Number(c.civic_issues_count || 0)
+        }
+    ];
+
+    const passedGates = checks.filter((chk) => chk.passed).length;
+    const totalGates = checks.length;
+    const readinessPercent = Math.round((passedGates / totalGates) * 100);
+
+    return {
+        readinessPercent,
+        passedGates,
+        totalGates,
+        isPilotReady: passedGates === totalGates,
+        checks,
+        evaluatedAt: new Date().toISOString()
+    };
+}
+
 module.exports = {
     getPilotSummary,
-    generatePilotReportHtml
+    generatePilotReportHtml,
+    provisionPilotOfficers,
+    getPilotCalibrationMetrics,
+    getPilotOnboardingChecklist
 };
