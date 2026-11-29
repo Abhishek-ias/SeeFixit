@@ -6,6 +6,7 @@ const pool = require("../db/database");
 
 const authenticateToken = require("../middleware/authMiddleware");
 const requireRole = require("../middleware/requireRole");
+const requireDepartmentScope = require("../middleware/requireDepartmentScope");
 const validate = require("../middleware/validate");
 const validateId = require("../middleware/validateId");
 const uploadReportImage = require("../middleware/reportImageUpload");
@@ -920,10 +921,24 @@ router.get(
 // ADMIN ONLY
 // ======================================================
 
+async function assertIssueInDepartmentScope(issueId, userDepartmentIds) {
+    if (!Array.isArray(userDepartmentIds)) return; // ADMIN has citywide scope (null)
+    const issueRes = await pool.query(
+        "SELECT department_id FROM civic_issues WHERE id = $1 LIMIT 1;",
+        [issueId]
+    );
+    if (issueRes.rows.length > 0 && !userDepartmentIds.includes(issueRes.rows[0].department_id)) {
+        const err = new Error("Access denied: issue belongs to a different department");
+        err.statusCode = 403;
+        throw err;
+    }
+}
+
 router.patch(
     "/issues/:id/status",
     authenticateToken,
-    requireRole("ADMIN"),
+    requireRole("ADMIN", "SUPERVISOR", "OFFICER"),
+    requireDepartmentScope(),
     validateId,
     validate(updateIssueStatusSchema),
     async (req, res, next) => {
@@ -931,6 +946,7 @@ router.patch(
         try {
 
             const issueId = req.params.id;
+            await assertIssueInDepartmentScope(issueId, req.userDepartmentIds);
 
             const {
                 status,
@@ -974,7 +990,8 @@ router.patch(
 router.post(
     "/issues/:id/assign",
     authenticateToken,
-    requireRole("ADMIN"),
+    requireRole("ADMIN", "SUPERVISOR"),
+    requireDepartmentScope(),
     validateId,
     validate(assignIssueSchema),
     async (req, res, next) => {
@@ -982,6 +999,7 @@ router.post(
         try {
 
             const issueId = req.params.id;
+            await assertIssueInDepartmentScope(issueId, req.userDepartmentIds);
             const { assigned_to, notes } = req.body;
 
             const result = await assignIssue(
@@ -1361,7 +1379,8 @@ router.get(
 router.post(
     "/issues/:id/evidence",
     authenticateToken,
-    requireRole("ADMIN"),
+    requireRole("ADMIN", "SUPERVISOR", "OFFICER"),
+    requireDepartmentScope(),
     validateId,
     validate(uploadEvidenceSchema),
     async (req, res, next) => {
@@ -1370,6 +1389,7 @@ router.post(
 
             const civicIssueId =
                 req.params.id;
+            await assertIssueInDepartmentScope(civicIssueId, req.userDepartmentIds);
 
             const {
                 image,

@@ -85,6 +85,35 @@ describe("P0 Production Hardening Audit Fixes", () => {
         assert.equal(statusSent, 403);
     });
 
+    test("P0.2: Cross-department officer cannot update status of another department's issue (403)", async () => {
+        const ts = String(Date.now()).slice(-6);
+        const email = `cross.dept.${ts}@example.com`;
+        createdEmails.push(email);
+
+        // Provision officer in Sanitation Department
+        const prov = await provisionPilotOfficers([
+            { name: "Sanitation Officer", email, departmentName: "Sanitation", memberRole: "OFFICER" },
+        ]);
+        const sanToken = jwt.sign({ userId: prov.officers[0].userId, role: "OFFICER" }, JWT_SECRET);
+
+        // Find a Road Department issue (different department)
+        const roadIssueRes = await pool.query(`
+            SELECT ci.id
+            FROM civic_issues ci
+            JOIN departments d ON ci.department_id = d.id
+            WHERE d.name ILIKE '%Road%'
+            LIMIT 1;
+        `);
+        if (roadIssueRes.rows.length > 0) {
+            const roadIssueId = roadIssueRes.rows[0].id;
+            const res = await request(app)
+                .patch(`/api/issues/${roadIssueId}/status`)
+                .set("Authorization", `Bearer ${sanToken}`)
+                .send({ status: "IN_PROGRESS", note: "Cross-dept attempt" });
+            assert.equal(res.status, 403);
+        }
+    });
+
     test("P0.3: Calibration & Checklist expose honest dataStatus and minimum evidence thresholds", async () => {
         const cal = await getPilotCalibrationMetrics();
         assert.ok(["INSUFFICIENT_DATA", "LOW_SAMPLE", "CALIBRATED"].includes(cal.aiAccuracy.dataStatus));
